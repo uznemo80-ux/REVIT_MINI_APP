@@ -1,7 +1,9 @@
 'use strict';
 // ======================================================
 // Shartnoma moduli sozlamalari (environment variables)
-// Hamma default qiymatlar XAVFSIZ tomonga: modul o'chiq, test rejimi, avtomatik kirish yo'q.
+// Default (env berilmasa): modul YOQILGAN, JONLI rejim (haqiqiy shartnoma), SMS tasdiqlash o'chiq —
+// o'quvchi kimligi Telegram orqali, roziligi belgilar va tugma bilan qayd etiladi. Avtomatik kirish yo'q.
+// O'chirish: CONTRACTS_ENABLED=false. Sinov: CONTRACTS_MODE=test. SMS: OTP_PROVIDER=eskiz + ESKIZ_*.
 // ======================================================
 var crypto = require('crypto');
 
@@ -12,7 +14,7 @@ function bool(v, def) {
 
 function load(env) {
   env = env || process.env;
-  var mode = String(env.CONTRACTS_MODE || 'test').trim().toLowerCase() === 'live' ? 'live' : 'test';
+  var mode = String(env.CONTRACTS_MODE || 'live').trim().toLowerCase() === 'test' ? 'test' : 'live';
   var otpProvider = String(env.OTP_PROVIDER || (mode === 'test' ? 'test' : 'none')).trim().toLowerCase();
   if (['test', 'eskiz', 'none'].indexOf(otpProvider) === -1) otpProvider = 'none';
   // Jonli rejimda "test" OTP (kod ekranda ko'rinadigan) hech qachon ishlamaydi
@@ -21,7 +23,8 @@ function load(env) {
   var secret = String(env.CONTRACT_SESSION_SECRET || '').trim();
   var secretSource = 'env';
   if (secret.length < 32) {
-    // Test rejimida BOT_TOKEN'dan hosila kalit (ogohlantirish bilan). Jonli rejimda modul ishga tushmaydi.
+    // BOT_TOKEN'dan hosila kalit (ogohlantirish bilan). Faqat qisqa muddatli havola/sessiya imzolari uchun;
+    // BOT_TOKEN almashtirilsa ochiq turgan sahifalar qayta ochilishi kerak bo'ladi, shartnomalar saqlanadi.
     secret = crypto.createHmac('sha256', 'intpro-contracts-v1').update(String(env.BOT_TOKEN || 'no-bot-token')).digest('hex');
     secretSource = 'derived';
   }
@@ -29,7 +32,7 @@ function load(env) {
   var base = String(env.CONTRACT_PUBLIC_BASE_URL || env.APP_URL || '').trim().replace(/\/+$/, '');
 
   return {
-    enabled: bool(env.CONTRACTS_ENABLED, false),
+    enabled: bool(env.CONTRACTS_ENABLED, true),
     mode: mode,
     isTest: mode === 'test',
     autoGrant: false, // CONTRACT_AUTO_GRANT kelajak uchun; hozircha ataylab implementatsiya qilinmagan
@@ -43,7 +46,8 @@ function load(env) {
     secret: secret,
     secretSource: secretSource,
     otpProvider: otpProvider,
-    otpRequired: otpProvider !== 'none' ? true : bool(env.CONTRACT_OTP_REQUIRED, mode === 'live'),
+    // SMS provayder bo'lmasa telefon tasdiqlash talab qilinmaydi (aks holda mijoz shartnomani tasdiqlay olmaydi)
+    otpRequired: otpProvider !== 'none',
     eskiz: {
       email: String(env.ESKIZ_EMAIL || '').trim(),
       password: String(env.ESKIZ_PASSWORD || '').trim(),
@@ -55,13 +59,12 @@ function load(env) {
 }
 
 // Jonli rejimni yoqish uchun majburiy shartlar. Bajarilmasa modul mount qilinmaydi.
+// (Maxfiy kalit va SMS endi majburiy emas — ular berilmasa ogohlantirish yoziladi.)
 function liveModeProblems(cfg) {
   var p = [];
   if (cfg.mode !== 'live') return p;
-  if (cfg.secretSource !== 'env') p.push('CONTRACT_SESSION_SECRET (kamida 32 belgi) berilmagan');
-  if (!cfg.publicBaseUrl) p.push('CONTRACT_PUBLIC_BASE_URL berilmagan');
+  if (!cfg.publicBaseUrl) p.push('CONTRACT_PUBLIC_BASE_URL yoki APP_URL berilmagan');
   if (cfg.otpProvider === 'eskiz' && (!cfg.eskiz.email || !cfg.eskiz.password)) p.push('ESKIZ_EMAIL / ESKIZ_PASSWORD berilmagan');
-  if (!cfg.otpRequired) p.push('Jonli rejimda telefon tasdiqlash (OTP) majburiy');
   return p;
 }
 

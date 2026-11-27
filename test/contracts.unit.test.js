@@ -109,13 +109,23 @@ test('crypto: token shakli, imzo, muddat va maqsad', function () {
 });
 
 test('config: xavfsiz default qiymatlar, jonli rejim talablari', function () {
-  var c = config.load({});
-  assert.equal(c.enabled, false);
-  assert.equal(c.mode, 'test');
+  // Default: yoqilgan, jonli, SMS'siz (kalit BOT_TOKEN'dan), avtomatik kirish yo'q
+  var c = config.load({ APP_URL: 'https://app.example' });
+  assert.equal(c.enabled, true);
+  assert.equal(c.mode, 'live');
+  assert.equal(c.isTest, false);
   assert.equal(c.autoGrant, false);
+  assert.equal(c.otpProvider, 'none');
+  assert.equal(c.otpRequired, false);
+  assert.equal(c.testAllowGrant, false);
+  assert.deepEqual(config.liveModeProblems(c), []);
+  assert.equal(config.load({ CONTRACTS_ENABLED: 'false' }).enabled, false, 'o‘chirish kaliti ishlaydi');
+  assert.equal(config.load({ CONTRACTS_MODE: 'test' }).mode, 'test');
+  assert.equal(config.load({ CONTRACTS_MODE: 'test' }).otpRequired, true, 'test rejimida test OTP');
   var live = config.load({ CONTRACTS_ENABLED: 'true', CONTRACTS_MODE: 'live', OTP_PROVIDER: 'test' });
   assert.equal(live.otpProvider, 'none', 'jonli rejimda test OTP o‘chadi');
-  assert.ok(config.liveModeProblems(live).length >= 2);
+  assert.ok(config.liveModeProblems(live).length >= 1, 'domen bo‘lmasa jonli rejim ishga tushmaydi');
+  assert.ok(config.liveModeProblems(config.load({ APP_URL: 'https://a.b', OTP_PROVIDER: 'eskiz' })).length >= 1, 'Eskiz login/parolsiz bo‘lmaydi');
   var good = config.load({ CONTRACTS_MODE: 'live', OTP_PROVIDER: 'eskiz', ESKIZ_EMAIL: 'a', ESKIZ_PASSWORD: 'b', CONTRACT_SESSION_SECRET: 'x'.repeat(40), CONTRACT_PUBLIC_BASE_URL: 'https://intpro.uz' });
   assert.deepEqual(config.liveModeProblems(good), []);
 });

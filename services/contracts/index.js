@@ -95,7 +95,14 @@ function mount(app, deps) {
     console.error('  [ERROR] Shartnoma moduli JONLI rejimda ishga tushmadi: ' + problems.join('; '));
     return null;
   }
-  if (cfg.secretSource !== 'env') console.warn('  [WARN] CONTRACT_SESSION_SECRET berilmagan — test rejimida BOT_TOKEN dan hosila kalit ishlatilmoqda');
+  if (cfg.secretSource !== 'env') console.warn('  [WARN] CONTRACT_SESSION_SECRET berilmagan — BOT_TOKEN dan hosila kalit ishlatilmoqda');
+  if (!cfg.otpRequired) console.warn('  [WARN] SMS tasdiqlash o‘chiq (OTP_PROVIDER berilmagan) — mijoz roziligi belgilar va Telegram orqali qayd etiladi');
+  // TELEGRAM_BOT_USERNAME berilmasa bot nomini Telegram'dan olamiz ("Telegram kabinetga ulash" tugmasi uchun)
+  if (!cfg.botUsername && deps.bot && deps.bot.telegram && typeof deps.bot.telegram.getMe === 'function') {
+    deps.bot.telegram.getMe().then(function (me) {
+      if (me && me.username && !cfg.botUsername) cfg.botUsername = String(me.username);
+    }).catch(function (e) { console.warn('  [WARN] Bot username olinmadi:', e.message); });
+  }
   if (cfg.autoGrantRequested) console.warn('  [WARN] CONTRACT_AUTO_GRANT=true e’tiborsiz qoldirildi: avtomatik kirish hozircha implementatsiya qilinmagan');
 
   var service = createService({

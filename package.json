@@ -10,7 +10,7 @@
     "test:i18n": "node --test test/i18n.test.js",
     "test:access": "node --test --test-concurrency=1 test/accessControl.test.js",
     "test:material-agent": "node --test --test-concurrency=1 test/materialAgent.test.js test/materialAgent.free.test.js test/imageRepair.test.js",
-    "test:contracts": "node --test --test-concurrency=1 test/contracts.unit.test.js test/contracts.test.js",
+    "test:contracts": "node --test --test-concurrency=1 test/contracts.unit.test.js test/contracts.test.js test/contracts.live.test.js",
     "testdb": "cd tools/testdb && npm install --no-audit --no-fund && node start.js"
   },
   "dependencies": {

@@ -42,12 +42,12 @@
 
 | O'zgaruvchi | Staging qiymati | Production (hozir) | Izoh |
 |---|---|---|---|
-| `CONTRACTS_ENABLED` | `true` | **berilmaydi** | Asosiy kalit |
-| `CONTRACTS_MODE` | `test` | — | `live` faqat alohida ruxsatdan keyin |
-| `CONTRACT_SESSION_SECRET` | 64 belgili tasodifiy | — | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Production'da staging'dagidan **boshqa** bo'lsin |
+| `CONTRACTS_ENABLED` | `true` | berilmaydi (default **yoqilgan**) | O'chirish: `false` |
+| `CONTRACTS_MODE` | `test` | berilmaydi (default **live**) | Haqiqiy shartnomalar; `test` — sinov uchun |
+| `CONTRACT_SESSION_SECRET` | 64 belgili tasodifiy | ixtiyoriy | Berilmasa `BOT_TOKEN` dan hosila kalit (ogohlantirish bilan). `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `CONTRACT_PUBLIC_BASE_URL` | staging domeni | — | Masalan `https://intpro-staging.up.railway.app`; keyinchalik `https://intpro.uz` |
 | `TELEGRAM_BOT_USERNAME` | test bot username | — | `@`siz |
-| `OTP_PROVIDER` | `test` (keyin `eskiz`) | — | `test` jonli rejimda avtomatik o'chadi |
+| `OTP_PROVIDER` | `test` (keyin `eskiz`) | berilmaydi (SMS o'chiq) | SMS'siz: rozilik belgilar + Telegram orqali qayd etiladi. `eskiz` qo'yilsa SMS majburiy bo'ladi |
 | `ESKIZ_EMAIL`, `ESKIZ_PASSWORD`, `ESKIZ_FROM` | Eskiz akkaunti | — | Eskiz'da SMS matn shabloni oldindan tasdiqlanishi kerak |
 | `CONTRACT_LINK_TTL_DAYS` | `14` | — | ixtiyoriy |
 | `CONTRACT_NUMBER_PREFIX` | `INTPRO` | — | ixtiyoriy |
