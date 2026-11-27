@@ -726,6 +726,13 @@ async function initExtendedTables() {
       console.error('2-MODUL TEST SEED ERROR:', seedError.message);
     }
 
+    // INTPRO 5-modul YouTube darslari (playlist "PRO / INT / M5"), bir martalik
+    try {
+      await require('./services/seedIntproM5').seedIntproM5(pool);
+    } catch (m5Error) {
+      console.error('INTPRO M5 SEED ERROR:', m5Error.message);
+    }
+
     // 1. O'QUVCHILAR NATIJALARI & RABOCHKA LOYIHALAR SLAYDERI (Talab 3)
     await pool.query(`
       CREATE TABLE IF NOT EXISTS course_showcases (
