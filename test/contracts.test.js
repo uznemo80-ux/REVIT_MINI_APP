@@ -622,6 +622,12 @@ test('TEST 15: Mavjud INTPRO funksiyalari buzilmagan', { skip: skip }, async fun
   assert.equal(c.status, 200);
   var adminStats = await post('/api/admin/stats', { initData: sign(SUPER) });
   assert.equal(adminStats.status, 200);
+  var stt = await (await fetch(BASE + '/api/contract-public/status')).json();
+  assert.equal(stt.ready, true);
+  assert.equal(stt.failed, false);
+  var conf = await adm('/config');
+  assert.equal(conf.body.ready, true);
+  assert.equal(conf.body.is_super, true);
   var idx = await fetch(BASE + '/');
   assert.equal(idx.status, 200);
   assert.match(await idx.text(), /contractsUi\.js/);
@@ -642,6 +648,7 @@ test('TEST 15b: CONTRACTS_ENABLED=false — modul hech narsa qo‘shmaydi', { sk
     assert.equal(t.c, null, 'contracts jadvali yaratilmaydi');
     assert.equal(t.t, null);
     assert.equal((await fetch('http://127.0.0.1:' + port2 + '/contract')).status, 404);
+    assert.equal((await fetch('http://127.0.0.1:' + port2 + '/api/contract-public/status')).status, 404, 'o‘chiq modul holati 404');
     var r = await fetch('http://127.0.0.1:' + port2 + '/api/admin/contracts/stats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initData: sign(SUPER) }) });
     assert.equal(r.status, 404);
   } finally {

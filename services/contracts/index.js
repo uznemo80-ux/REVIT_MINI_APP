@@ -79,6 +79,8 @@ function pageHeaders(res) {
 
 function mount(app, deps) {
   var cfg = configModule.load();
+  // server.js bilan bir xil admin ID (ADMIN_TELEGRAM_ID berilmasa server.js o'z zaxira ID'sini ishlatadi)
+  if (!cfg.adminTelegramId && deps.adminTelegramId) cfg.adminTelegramId = String(deps.adminTelegramId).trim();
   state.cfg = cfg;
   state.deps = deps;
   if (!cfg.enabled) {
@@ -227,8 +229,18 @@ function mount(app, deps) {
 
   // ---------------- ADMIN ----------------
   var A = '/api/admin/contracts';
-  app.post(A + '/config', requireAdmin, handle(function (req, res, s) {
-    return { mode: cfg.mode, test_allow_grant: cfg.testAllowGrant, otp_provider: cfg.otpProvider, otp_required: cfg.otpRequired, link_ttl_days: cfg.linkTtlDays,
+  // Ochiq holat: 404 — modul yoqilmagan (yoki eski deploy); ready:false — ishga tushishda xato (sababi admin panel va logda)
+  app.get('/api/contract-public/status', function (req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, module: 'contracts', mode: cfg.mode, ready: state.ready, failed: Boolean(state.error) });
+  });
+  app.post(A + '/config', requireAdmin, function (req, res, next) {
+    // Modul tayyor bo'lmasa ham admin sababini ko'rsin (jim yashirinmasin)
+    if (state.ready) return next();
+    return res.json({ ok: true, ready: false, mode: cfg.mode,
+      error: state.error ? String(state.error.message || state.error).slice(0, 500) : 'Shartnoma moduli tayyorlanmoqda. Bir daqiqadan keyin qayta oching.' });
+  }, handle(function (req, res, s) {
+    return { ready: true, mode: cfg.mode, test_allow_grant: cfg.testAllowGrant, otp_provider: cfg.otpProvider, otp_required: cfg.otpRequired, link_ttl_days: cfg.linkTtlDays,
       public_base_url: cfg.publicBaseUrl, bot_username: cfg.botUsername || null, is_super: s.isSuper(admin(req)) };
   }));
   app.post(A + '/stats', requireAdmin, handle(async function (req, res, s) { return { stats: await s.stats() }; }));
@@ -323,5 +335,9 @@ function mount(app, deps) {
 function getService() { return state.ready ? state.service : null; }
 function getConfig() { return state.cfg; }
 function getDeps() { return state.deps || {}; }
+function getStatus() {
+  return { enabled: Boolean(state.cfg && state.cfg.enabled && state.service), ready: state.ready,
+    error: state.error ? String(state.error.message || state.error) : null, adminTelegramId: state.cfg ? state.cfg.adminTelegramId : '' };
+}
 
-module.exports = { mount: mount, getService: getService, getConfig: getConfig, getDeps: getDeps };
+module.exports = { mount: mount, getService: getService, getConfig: getConfig, getDeps: getDeps, getStatus: getStatus };

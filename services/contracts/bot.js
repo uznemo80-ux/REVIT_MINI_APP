@@ -292,6 +292,12 @@ function register(bot) {
 
   // 2) Admin menyusi
   async function menuCommand(ctx, next) {
+    var st = contracts.getStatus();
+    if (st.enabled && !st.ready && ctx.from && st.adminTelegramId && String(ctx.from.id) === st.adminTelegramId) {
+      return ctx.reply(st.error
+        ? '⚠️ Shartnoma moduli ishga tushmadi:\n' + st.error.slice(0, 600) + '\n\nRailway deploy logini tekshiring.'
+        : '⏳ Shartnoma moduli tayyorlanmoqda. Bir daqiqadan keyin /shartnoma ni qayta yozing.');
+    }
     var a = await adminOf(ctx).catch(function () { return null; });
     if (!a) return next();
     clearWiz(ctx);

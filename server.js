@@ -12617,6 +12617,7 @@ try {
 try {
   require('./services/contracts').mount(app, {
     pool: pool,
+    adminTelegramId: ADMIN_TELEGRAM_ID,
     requireAdmin: requireAdmin,
     getOrCreateUser: getOrCreateUser,
     notifyAdmin: function (text) { return Promise.resolve(notifyAdmin(text)); },

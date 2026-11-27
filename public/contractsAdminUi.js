@@ -80,8 +80,11 @@
   async function load() {
     S.loading = true; S.error = null;
     try {
-      var r = await Promise.all([call('/config'), call('/stats'), call('/pending').catch(function () { return null; })]);
-      S.cfg = r[0]; S.stats = r[1].stats; S.pending = r[2];
+      var conf = await call('/config');
+      S.cfg = conf;
+      if (conf.ready === false) { S.error = 'Shartnoma moduli ishga tushmadi: ' + conf.error; return; }
+      var r = await Promise.all([call('/stats'), call('/pending').catch(function () { return null; })]);
+      S.stats = r[0].stats; S.pending = r[1];
     } catch (e) {
       S.error = /404|topilmadi|Cannot POST/i.test(e.message) ? 'Shartnoma moduli serverda yoqilmagan (CONTRACTS_ENABLED=false).' : e.message;
     } finally { S.loading = false; }
@@ -662,6 +665,9 @@
   // Admin bosh menyusidagi qator — faqat server tomonda modul yoqilgan bo'lsa (CONTRACTS_ENABLED=true)
   function menuItem() {
     if (S.enabled !== true) return [];
+    if (S.cfg && S.cfg.ready === false) {
+      return [{ to: 'contracts', icon: '📄', title: 'Shartnomalar', desc: 'Modul ishga tushmadi — sababini ko‘rish uchun bosing', badge: '!', attention: true }];
+    }
     var s = S.stats || {};
     return [{ to: 'contracts', icon: '📄', title: 'Shartnomalar', desc: s.open_objections ? s.open_objections + ' ta e’tiroz kutmoqda' : 'Elektron shartnoma, xaridorlar, versiyalar',
       badge: S.cfg && S.cfg.mode === 'test' ? 'TEST' : (s.active || ''), attention: Boolean(s.open_objections) }];
@@ -673,8 +679,12 @@
       var st = null; try { st = state; } catch (e) {}
       if (st && st.is_admin) {
         clearInterval(t);
-        Promise.all([call('/config'), call('/stats')]).then(function (r) {
-          S.enabled = true; S.cfg = r[0]; S.stats = r[1].stats;
+        call('/config').then(function (conf) {
+          S.cfg = conf;
+          if (conf.ready === false) return { cfg: conf, stats: null };
+          return call('/stats').then(function (st) { return { cfg: conf, stats: st.stats }; });
+        }).then(function (r) {
+          S.enabled = true; S.stats = r.stats;
           var onRoot = false; try { onRoot = currentView && currentView.isAdminPanel && adminNavPath.length === 1 && adminNavPath[0] === 'root'; } catch (e) {}
           if (onRoot) rerender();
         }).catch(function () { S.enabled = false; });
