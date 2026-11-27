@@ -533,6 +533,9 @@ async function initExtendedTables() {
       `);
       console.log('MIGRATION: courses.is_free qo\'shildi va mavjud kurslar uchun to\'ldirildi');
     }
+    // Modulni o'quvchilarga ko'rsatish/yashirish (admin sozlaydi). Default true — mavjud modullar ko'rinishda qoladi;
+    // darsi yo'q (bo'sh) modullar o'quvchilarga baribir ko'rsatilmaydi (studentModuleFilterSql).
+    await pool.query('ALTER TABLE modules ADD COLUMN IF NOT EXISTS is_visible BOOLEAN NOT NULL DEFAULT true');
 
     // Testimonials (O'quvchilar fikri) jadvali (Talab 5)
     await pool.query(`
@@ -2793,7 +2796,7 @@ app.post('/api/content', async function (req, res) {
     var modulesResult = isAdminUser
       ? await pool.query('SELECT id, course_id, title, order_index FROM modules ORDER BY order_index ASC, id ASC')
       : (activeCourseIds.length
-          ? await pool.query('SELECT id, course_id, title, order_index FROM modules WHERE course_id = ANY($1) ORDER BY order_index ASC, id ASC', [activeCourseIds])
+          ? await pool.query('SELECT id, course_id, title, order_index FROM modules WHERE course_id = ANY($1) AND ' + studentModuleFilterSql('modules') + ' ORDER BY order_index ASC, id ASC', [activeCourseIds])
           : { rows: [] });
     var modules = modulesResult.rows;
     var moduleIds = modules.map(function (m) { return m.id; });
@@ -2988,7 +2991,7 @@ app.post('/api/course/:id/modules', async function (req, res) {
     var isFreeCourse = isFreeCourseRecord(course);
 
     var modulesResult = await pool.query(
-      'SELECT id, title, order_index FROM modules WHERE course_id = $1 ORDER BY order_index ASC, id ASC',
+      'SELECT id, title, order_index, is_visible FROM modules WHERE course_id = $1' + (isAdmin ? '' : ' AND ' + studentModuleFilterSql('modules')) + ' ORDER BY order_index ASC, id ASC',
       [courseId]
     );
     var modules = modulesResult.rows;
@@ -3146,11 +3149,17 @@ app.post('/api/course/:id/modules', async function (req, res) {
 // 2-moduldan boshlab darslar birinchi ko'rilmagan darsgacha (shu dars ham) ochiladi.
 // ======================================================
 
+// O'quvchiga ko'rinadigan modul: admin "o'quvchilarga ko'rsatish"ni o'chirmagan VA kamida bitta darsi bor.
+// Yashirin modul ketma-ket ochilishda hisobga olinmaydi (keyingi modulni to'sib qo'ymaydi). Admin hamma modulni ko'radi.
+function studentModuleFilterSql(alias) {
+  return '(COALESCE(' + alias + '.is_visible, true) = true AND EXISTS (SELECT 1 FROM lessons lv WHERE lv.module_id = ' + alias + '.id))';
+}
+
 async function computeSequentialUnlock(userId, courseId) {
   var out = { lessonIds: new Set(), moduleIds: new Set() };
   if (!courseId) return out;
   var modulesRes = await pool.query(
-    'SELECT id FROM modules WHERE course_id = $1 ORDER BY order_index ASC, id ASC', [courseId]
+    'SELECT id FROM modules WHERE course_id = $1 AND ' + studentModuleFilterSql('modules') + ' ORDER BY order_index ASC, id ASC', [courseId]
   );
   var mods = modulesRes.rows;
   if (!mods.length) return out;
@@ -3257,7 +3266,7 @@ app.post('/api/lesson/:id', async function (req, res) {
     var isMainAdminUser = String(user.telegram_id) === String(ADMIN_TELEGRAM_ID);
 
     var firstModuleResult = await pool.query(
-      'SELECT id FROM modules WHERE course_id = $1 ORDER BY order_index ASC, id ASC LIMIT 1',
+      'SELECT id FROM modules WHERE course_id = $1 AND ' + studentModuleFilterSql('modules') + ' ORDER BY order_index ASC, id ASC LIMIT 1',
       [mod.course_id]
     );
     var firstModule = firstModuleResult.rows[0];
@@ -3294,11 +3303,19 @@ app.post('/api/lesson/:id', async function (req, res) {
     // Faqat aniq belgilangan bepul kurs hammaga ochiq (sarlavhadagi so'zlar hisobga olinmaydi)
     var isStreamLesson = isFreeCourse;
 
+    // Admin yashirgan modul darsi o'quvchiga ochilmaydi (bepul belgisi bo'lsa ham)
+    if (!isAdmin) {
+      var modVisible = await pool.query('SELECT 1 FROM modules WHERE id = $1 AND COALESCE(is_visible, true) = true', [mod.id]);
+      if (!modVisible.rows.length) {
+        return res.status(404).json({ error: 'Dars topilmadi', message: 'Bu dars hali joylashtirilmagan.' });
+      }
+    }
+
     var lessonAvailable = Boolean(lesson.is_free) || isStreamLesson || isAdmin || isGranted;
 
     if (!lessonAvailable && userHasAccess) {
       var courseModulesResult = await pool.query(
-        'SELECT id FROM modules WHERE course_id = $1 ORDER BY order_index ASC, id ASC',
+        'SELECT id FROM modules WHERE course_id = $1 AND ' + studentModuleFilterSql('modules') + ' ORDER BY order_index ASC, id ASC',
         [mod.course_id]
       );
       var courseModules = courseModulesResult.rows;
@@ -5418,7 +5435,7 @@ app.post('/api/admin/module-access/set', requireAdmin, async function (req, res)
 app.post('/api/admin/modules', requireAdmin, async function (req, res) {
   try {
     var courseId = req.body.course_id;
-    var query = 'SELECT m.id, m.title, m.description, m.order_index, m.course_id, COUNT(l.id)::int AS lesson_count FROM modules m LEFT JOIN lessons l ON l.module_id = m.id';
+    var query = 'SELECT m.id, m.title, m.description, m.order_index, m.course_id, COALESCE(m.is_visible, true) AS is_visible, COUNT(l.id)::int AS lesson_count FROM modules m LEFT JOIN lessons l ON l.module_id = m.id';
     var params = [];
     if (courseId) {
       query += ' WHERE m.course_id = $1';
@@ -5492,6 +5509,28 @@ app.post('/api/admin/modules/:id/update', requireAdmin, async function (req, res
   } catch (error) {
     console.error('UPDATE MODULE ERROR:', error);
     return res.status(500).json({ error: 'Modulni yangilashda xato' });
+  }
+});
+
+// ======================================================
+// MODULNI O'QUVCHILARGA KO'RSATISH / YASHIRISH
+// ======================================================
+// Yashirin modul (va darsi yo'q modul) o'quvchilarga ro'yxatda ham, darsga kirishda ham ko'rinmaydi; admin hammasini ko'radi.
+
+app.post('/api/admin/modules/:id/visibility', requireAdmin, async function (req, res) {
+  try {
+    var visible = parseOptionalBool(req.body.is_visible);
+    if (visible === null) return res.status(400).json({ error: 'is_visible true yoki false bo\'lishi kerak' });
+    var result = await pool.query(
+      'UPDATE modules SET is_visible = $1 WHERE id = $2 RETURNING id, title, is_visible, (SELECT COUNT(*)::int FROM lessons WHERE module_id = modules.id) AS lesson_count',
+      [visible, Number(req.params.id)]
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Modul topilmadi' });
+    console.log('MODULE VISIBILITY: ' + req.params.id + ' -> ' + visible + ' (admin ' + req.admin.telegram_id + ')');
+    return res.json({ ok: true, module: result.rows[0] });
+  } catch (error) {
+    console.error('MODULE VISIBILITY ERROR:', error);
+    return res.status(500).json({ error: 'Modul ko\'rinishini saqlashda xato' });
   }
 });
 
@@ -12567,6 +12606,43 @@ try {
   console.log('  [OK] Equipment API mount qilindi (/api/equipment/*)');
 } catch (equipmentMountError) {
   console.error('  [ERROR] Equipment API mount qilinmadi:', equipmentMountError.message);
+}
+
+// ======================================================
+// ELEKTRON SHARTNOMALAR MOUNT (services/contracts)
+// ======================================================
+// Alohida modul — CONTRACTS_ENABLED=true bo'lmasa hech narsa qo'shmaydi (route ham, jadval ham).
+// Kursga kirish faqat admin tugmasi bilan va faqat CONTRACTS_MODE=live bo'lganda beriladi;
+// grantCourseAccess mavjud "1 yillik ruxsat" (/api/admin/student/:id/access, grant_1year) bilan bir xil ustunlarni yangilaydi.
+try {
+  require('./services/contracts').mount(app, {
+    pool: pool,
+    requireAdmin: requireAdmin,
+    getOrCreateUser: getOrCreateUser,
+    notifyAdmin: function (text) { return Promise.resolve(notifyAdmin(text)); },
+    sendTelegram: function (telegramId, text, extra) { return botModule.bot.telegram.sendMessage(telegramId, text, extra || {}); },
+    bot: botModule.bot,
+    // Pul qaytarilganda kirishni yopish. Mavjud "Revoke"dan farqli: progress va test natijalari O'CHIRILMAYDI.
+    revokeCourseAccess: async function (userId) {
+      var st = (await pool.query('SELECT id, telegram_id FROM users WHERE id = $1', [userId])).rows[0];
+      if (!st) return;
+      await pool.query('UPDATE users SET access_until = NULL, access_expires_at = NOW(), access_revoked_at = NOW(), active_device_id = NULL, device_last_seen = NULL WHERE id = $1', [userId]);
+      await pool.query("UPDATE payment_requests SET status = 'cancelled' WHERE user_id = $1 AND status = 'pending'", [userId]);
+      if (st.telegram_id) botModule.sendAccessLimitedMessage(st.telegram_id).catch(function () {});
+    },
+    grantCourseAccess: async function (userId) {
+      var st = (await pool.query('SELECT id, telegram_id, access_expires_at, access_revoked_at FROM users WHERE id = $1', [userId])).rows[0];
+      if (!st) throw new Error('Foydalanuvchi topilmadi');
+      var wasActive = Boolean(st.access_expires_at && new Date(st.access_expires_at) > new Date() && !st.access_revoked_at);
+      var until = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+      await pool.query('UPDATE users SET access_until = $1, access_expires_at = $1, access_started_at = $2, access_revoked_at = NULL WHERE id = $3', [until, new Date(), userId]);
+      await pool.query("UPDATE payment_requests SET status = 'approved', approved_at = NOW() WHERE user_id = $1 AND status = 'pending'", [userId]);
+      if (st.telegram_id) botModule.sendAccessGrantedMessage(st.telegram_id, until, wasActive).catch(function () {});
+      return { access_until: until };
+    }
+  });
+} catch (contractsMountError) {
+  console.error('  [ERROR] Shartnoma moduli mount qilinmadi:', contractsMountError.message);
 }
 
 // ======================================================

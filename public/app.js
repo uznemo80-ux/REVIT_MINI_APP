@@ -13013,6 +13013,9 @@ function renderProfile() {
         ✏️ Profil ma'lumotlarini tahrirlash
       </button>
 
+      <!-- MENING SHARTNOMALARIM (public/contractsUi.js; modul o'chiq bo'lsa ko'rinmaydi) -->
+      ${typeof contractsUi !== "undefined" ? contractsUi.profileRow() : ""}
+
       <!-- SOZLAMALAR: TIL / LANGUAGE -->
       <div class="profile-section-title">Sozlamalar</div>
       ${window.I18N ? window.I18N.renderLanguageRow() : ""}
@@ -13464,6 +13467,10 @@ async function adminNavigate(to, subTo) {
       } catch (eqErr) {
         console.warn("Equipment admin load error:", eqErr);
       }
+    } else if (to === "contracts") {
+      // Elektron shartnomalar — alohida modul (public/contractsAdminUi.js)
+      adminView = "contracts";
+      if (typeof contractsAdminUi !== "undefined") await contractsAdminUi.load();
     } else if (to === "normatives") {
       adminView = "normatives";
       try {
@@ -13534,7 +13541,16 @@ function renderAdminNavBar() {
     chat: { label: "Chat va Murojaatlar", icon: "💬" },
     settings: { label: "Sozlamalar", icon: "⚙️" },
     admins: { label: "Adminlar", icon: "🔐" },
-    normatives: { label: "Normativlar", icon: "📋" }
+    normatives: { label: "Normativlar", icon: "📋" },
+    contracts: { label: "Shartnomalar", icon: "📄" },
+    ct_list: { label: "Xaridorlar bazasi", icon: "👥" },
+    ct_detail: { label: "Shartnoma", icon: "📄" },
+    ct_new: { label: "Yangi shartnoma", icon: "➕" },
+    ct_templates: { label: "Shablonlar", icon: "✏️" },
+    ct_version: { label: "Versiya", icon: "🗂" },
+    ct_objections: { label: "E’tirozlar", icon: "📝" },
+    ct_audit: { label: "Audit", icon: "🛡" },
+    ct_pending: { label: "Cheklar", icon: "🧾" }
   };
 
   let backLabel = "← Ilovaga qaytish";
@@ -13598,7 +13614,7 @@ function renderAdminRootMenu() {
       { to: "students", icon: "👥", title: "Foydalanuvchilar", desc: "Kirish berish, muddatlar, bloklash", badge: s.total_students || 0 },
       { to: "chat", icon: "💬", title: "Chat va murojaatlar", desc: "O‘quvchi savollari va javoblar" },
       { to: "tasks", icon: "📝", title: "Vazifalar va testlar", desc: "Topshiriqlarni tekshirish, modul testlari" }
-    ]},
+    ].concat(typeof contractsAdminUi !== "undefined" && contractsAdminUi.menuItem ? contractsAdminUi.menuItem() : [])},
     { title: "Kontent", items: [
       { to: "courses", icon: "🎓", title: "Kurslar", desc: "Modullar, darslar, “Revit 0 dan”" },
       { to: "library", icon: "📚", title: "Kutubxona", desc: "Kitoblar, manbalar, materiallar", badge: (adminData.libraryBooks || []).length ? `${(adminData.libraryBooks || []).length} kitob` : "" },
@@ -14460,9 +14476,15 @@ function renderAdminLessonsForCourse(courseId, modules) {
                 ${m.lesson_count !== undefined ? m.lesson_count + ' ta dars' : ''}
                 ${m.description ? ' • ' + escapeHtml(m.description) : ''}
               </div>
+              <div style="font-size:11.5px; margin-top:3px; color:${m.is_visible === false ? 'var(--danger)' : (Number(m.lesson_count) === 0 ? 'var(--text-secondary)' : '#34c759')};">
+                ${m.is_visible === false ? "🙈 O'quvchilarga yashirin" : (Number(m.lesson_count) === 0 ? "⚪ Bo'sh — o'quvchilarga ko'rinmaydi" : "👁 O'quvchilarga ko'rinadi")}
+              </div>
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:8px;" onclick="event.stopPropagation()">
+            <button class="admin-small-btn" onclick="toggleModuleVisibility(${Number(m.id)}, ${m.is_visible === false ? 'true' : 'false'}, this)" title="${m.is_visible === false ? "Modulni o'quvchilarga ko'rsatish" : "Modulni o'quvchilardan yashirish"}" aria-label="${m.is_visible === false ? "Modulni o'quvchilarga ko'rsatish" : "Modulni o'quvchilardan yashirish"}" style="font-size:11px; padding:3px 8px;">
+              ${m.is_visible === false ? "👁 Ko'rsatish" : "🙈 Yashirish"}
+            </button>
             <button class="admin-small-btn" onclick="openAddLessonView(${Number(m.id)}, ${Number(courseId)})" title="Shu modulga dars qo'shish" style="font-size:11px; padding:3px 8px;">
               ➕ Dars
             </button>
@@ -14488,6 +14510,22 @@ function renderAdminLessonsForCourse(courseId, modules) {
   `;
 }
 
+
+// Modulni o'quvchilarga ko'rsatish/yashirish (darsi yo'q modul baribir yashirin bo'ladi)
+async function toggleModuleVisibility(moduleId, visible, btn) {
+  if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = "Saqlanmoqda..."; }
+  try {
+    const res = await adminApi(`/api/admin/modules/${Number(moduleId)}/visibility`, { is_visible: Boolean(visible) });
+    const m = (adminData.modules || []).find(x => Number(x.id) === Number(moduleId));
+    if (m && res.module) m.is_visible = res.module.is_visible;
+    showToast(visible ? "Modul o'quvchilarga ko'rsatiladi" : "Modul o'quvchilardan yashirildi");
+    renderAdminPanel();
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    showAlert(e.message || "Saqlab bo'lmadi. Qayta urinib ko'ring.");
+    renderAdminPanel();
+  }
+}
 
 // FOYDALANUVCHILAR SAHIFASI
 function renderAdminStudentsView() {
@@ -14818,6 +14856,11 @@ function renderAdminPanel() {
     bodyHtml = (typeof equipmentAdminUi !== "undefined")
       ? equipmentAdminUi.render()
       : `<div class="empty-box">Equipment admin moduli yuklanmagan</div>`;
+  } else if (currentLevel === "contracts") {
+    // Elektron shartnomalar — alohida modul (public/contractsAdminUi.js), o'z .cta-* CSS scope'i bilan
+    bodyHtml = (typeof contractsAdminUi !== "undefined")
+      ? contractsAdminUi.render()
+      : `<div class="empty-box">Shartnomalar moduli yuklanmagan</div>`;
   } else {
     bodyHtml = renderAdminRootMenu();
   }
@@ -20899,6 +20942,11 @@ function updateTelegramBackButton() {
 }
 
 function handleTelegramBackClick() {
+  // Alohida modullar (masalan, "Mening shartnomalarim") o'z ichki orqaga yo'lini berishi mumkin
+  if (currentView && typeof currentView.onBack === "function") {
+    currentView.onBack();
+    return;
+  }
   if (document.getElementById("book-reader-view") || (currentView && (currentView.isReader || currentView.type === "book_reader"))) {
     closeBookReader();
     return;

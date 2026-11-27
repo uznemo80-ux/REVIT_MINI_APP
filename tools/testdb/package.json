@@ -1,0 +1,1 @@
+{ "name": "intpro-testdb", "private": true, "description": "Lokal test PostgreSQL (Railway buildga kirmaydi)", "dependencies": { "embedded-postgres": "17.12.0-beta.19" } }
