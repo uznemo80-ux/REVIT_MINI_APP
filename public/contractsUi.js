@@ -36,6 +36,7 @@
       S.enabled = true; S.list = r.contracts || [];
     }).catch(function () { S.enabled = false; }).then(function () {
       S.probing = false;
+      S.probedAt = Date.now();
       var onProfile = false; try { onProfile = activeTab === 'profile' && !currentView; } catch (e) {}
       if (S.enabled && onProfile) window.render();
     });
@@ -45,6 +46,12 @@
     if (S.enabled === undefined) { probe(); return ''; }
     if (!S.enabled) return '';
     var n = (S.list || []).length;
+    // Bo'lim faqat o'quvchiga shartnoma berilgandan keyin ko'rinadi.
+    // Ilova ochiq turganda shartnoma berilsa ham ko'rinsin: Profil ochilganda (ko'pi bilan daqiqada bir) qayta tekshiramiz.
+    if (!n) {
+      if (!S.probing && Date.now() - (S.probedAt || 0) > 60000) { S.enabled = undefined; probe(); }
+      return '';
+    }
     return '<div class="profile-action-row" onclick="contractsUi.openList()" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\')contractsUi.openList()">' +
       '<div class="profile-action-left"><div class="profile-action-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M9 15l2 2 4-4"></path></svg></div>' +
       '<span class="profile-action-label">Mening shartnomalarim</span></div>' +

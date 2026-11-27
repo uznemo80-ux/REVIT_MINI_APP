@@ -99,14 +99,21 @@ test('LIVE: env\'siz modul jonli rejimda, SMS\'siz ishlaydi va to‘liq zanjir o
   var early = await adm('/create', { version_id: v1, channel: 'telegram', telegram_id: STUDENT, payment_type: 'full' });
   assert.equal(early.status, 409, JSON.stringify(early.body));
 
-  // Faollashtirish: tekshiruvga → yuridik belgilar → tasdiqlash → faol
-  assert.equal((await adm('/versions/' + v1 + '/submit')).status, 200);
-  var pend = await adm('/versions/' + v1 + '/approve');
-  for (var p of pend.body.pending_legal) {
-    assert.equal((await adm('/versions/' + v1 + '/review-clause', { clause_key: p.key, reviewer: 'Yurist', note: 'ok' })).status, 200);
-  }
-  assert.equal((await adm('/versions/' + v1 + '/approve')).status, 200);
-  assert.equal((await adm('/versions/' + v1 + '/activate')).status, 200);
+  // Faollashtirish botdagi "✅ Shartnoma shablonini faollashtirish" oqimi bilan (xuddi o'sha bazada, o'sha servis kodi)
+  var cfg = require('../services/contracts/config').load({ APP_URL: 'https://intpro-live.example', BOT_TOKEN: BOT_TOKEN });
+  cfg.adminTelegramId = String(SUPER);
+  var svc = require('../services/contracts/service')({ pool: pool, cfg: cfg, notifyAdmin: async function () {}, sendTelegram: async function () {} });
+  var ctBot = require('../services/contracts/bot');
+  ctBot.register({ use: function () {}, on: function () {}, action: function () {}, command: function () {} }, function () { return pool; });
+  var superAdmin = { telegram_id: String(SUPER), first_name: 'Egasi', role: 'super_admin' };
+  assert.ok(await ctBot.inactiveIntproVersion(svc), 'faol bo‘lmagan versiya topiladi');
+  var act = await ctBot.activateIntpro(svc, superAdmin, { name: 'YaTT Sinov Sotuvchi', details: 'STIR 123456789, Toshkent sh., tel. +998901112233' });
+  assert.equal(act.version_label, '1.0');
+  assert.equal(await ctBot.inactiveIntproVersion(svc), null, 'endi faol');
+  assert.ok((await ctBot.activateIntpro(svc, superAdmin, { name: 'x', details: 'y' })).already, 'qayta faollashtirilmaydi');
+  var activeText = JSON.stringify((await adm('/versions/' + v1)).body.version);
+  assert.ok(activeText.indexOf('YaTT Sinov Sotuvchi') !== -1, 'sotuvchi nomi yozildi');
+  assert.equal(/YURIST TEKSHIRUVI KERAK|to‘ldirilishi kerak|\(LOYIHA\)/.test(activeText), false, 'loyiha eslatmalari mijozga ko‘rinmaydi');
 
   // Haqiqiy shartnoma (TEST emas), o'quvchining Telegram'iga bog'langan
   var c = await adm('/create', { version_id: v1, channel: 'telegram', telegram_id: STUDENT, payment_type: 'full' });
@@ -123,6 +130,13 @@ test('LIVE: env\'siz modul jonli rejimda, SMS\'siz ishlaydi va to‘liq zanjir o
   var doc = await pub('document', { token: token, session: session });
   assert.equal(doc.status, 200);
   assert.ok(JSON.stringify(doc.body.doc).indexOf('1 200 000 so‘m') !== -1, 'narx matnda');
+  assert.ok(JSON.stringify(doc.body.doc).indexOf('YaTT Sinov Sotuvchi') !== -1, 'mijoz shartnomasida sotuvchi nomi');
+
+  // "Mening shartnomalarim": shartnoma berilgan o'quvchida bor, boshqasida bo'sh (bo'lim ko'rinmaydi)
+  var mine = await post('/api/contracts/my', { initData: sign(STUDENT) });
+  assert.equal(mine.body.contracts.length, 1);
+  await post('/api/auth', { initData: sign(702) });
+  assert.equal((await post('/api/contracts/my', { initData: sign(702) })).body.contracts.length, 0);
   var noBoxes = await pub('accept', { token: token, session: session, read_confirmed: true, agree_confirmed: false, content_hash: doc.body.hash });
   assert.equal(noBoxes.status, 400, 'belgilarsiz tasdiqlanmaydi');
   var acc = await pub('accept', { token: token, session: session, read_confirmed: true, agree_confirmed: true, content_hash: doc.body.hash });

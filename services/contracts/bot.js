@@ -26,12 +26,13 @@ function appUrl(hash) {
   return u + (u.indexOf('?') === -1 ? '?' : '&') + 'v=' + Date.now() + (hash ? '#' + hash : '');
 }
 
-function menuKeyboard() {
-  var rows = [
+function menuKeyboard(needsActivation) {
+  var rows = needsActivation ? [[{ text: '✅ Shartnoma shablonini faollashtirish', callback_data: 'ct:act:start' }]] : [];
+  rows = rows.concat([
     [{ text: '➕ Yangi shartnoma yaratish', callback_data: 'ct:new' }],
     [{ text: '📤 Shartnoma yuborish', callback_data: 'ct:send' }],
     [{ text: '📋 Shartnomalar ro‘yxati', callback_data: 'ct:list' }]
-  ];
+  ]);
   var u = appUrl('admin-contracts');
   if (u) rows.push([{ text: '✏️ Shartnoma shablonini tahrirlash', web_app: { url: u } }]);
   rows.push([{ text: '👥 Xaridorlarni ko‘rish', callback_data: 'ct:buyers' }]);
@@ -98,13 +99,53 @@ async function adminOf(ctx) {
   return a ? { service: s, admin: Object.assign({ first_name: ctx.from.first_name || 'admin' }, a) } : null;
 }
 
+// INTPRO shablonining hali faollashtirilmagan (draft / tekshiruvda / tasdiqlangan) versiyasi
+async function inactiveIntproVersion(s) {
+  var t = (await s.listTemplates()).find(function (x) { return x.code === 'INTPRO'; });
+  if (!t || t.active_version) return null;
+  var full = await s.getTemplate(t.id);
+  return full.versions.find(function (v) { return ['draft', 'legal_review', 'approved'].indexOf(v.status) !== -1; }) || null;
+}
+
+// Loyiha matnidagi ichki eslatmalar mijozga ko'rinmasin
+function cleanDraftText(s) {
+  return String(s || '').replace(/\s*\[YURIST TEKSHIRUVI KERAK:[^\]]*\]/g, '').replace(/ \(LOYIHA\)/g, '').trim();
+}
+
+// Bosh admin botda bir tugma bilan: rekvizitlar → tekshiruvga → band belgilari → tasdiqlash → faollashtirish
+async function activateIntpro(s, admin, seller) {
+  var v = await inactiveIntproVersion(s);
+  if (!v) return { already: true };
+  if (v.status === 'draft') {
+    var full = (await s.getVersion(v.id)).version;
+    var clauses = (full.clauses || []).map(function (c) { return Object.assign({}, c, { body: cleanDraftText(c.body) }); });
+    var terms = Object.assign({}, full.terms, { seller_name: seller.name, seller_details: seller.details });
+    if (terms.privacy_policy) terms.privacy_policy = cleanDraftText(terms.privacy_policy);
+    await s.updateDraft(v.id, { title: full.title, clauses: clauses, terms: terms, change_note: 'Sotuvchi rekvizitlari to‘ldirildi, botdan faollashtirildi' }, admin);
+    await s.submitForReview(v.id, admin);
+    v.status = 'legal_review';
+  }
+  if (v.status === 'legal_review') {
+    var pend = (await s.getVersion(v.id)).pending_legal;
+    for (var i = 0; i < pend.length; i++) {
+      await s.markClauseReviewed(v.id, pend[i].key, { reviewer: 'Egasi tasdiqladi (yurist tekshiruvisiz)', text: 'Botdan faollashtirildi' }, admin);
+    }
+    await s.approveVersion(v.id, admin);
+  }
+  await s.activateVersion(v.id, admin);
+  return { version_label: v.version_label };
+}
+
 async function showMenu(ctx, edit) {
   var s = contracts.getService();
   var mode = s ? s.cfg.mode : 'test';
+  var pending = null;
+  if (s && mode === 'live') pending = await inactiveIntproVersion(s).catch(function () { return null; });
   var text = '📄 <b>SHARTNOMALAR</b>\n' + (mode === 'test'
     ? '🧪 <i>Test rejimi: barcha shartnomalar TEST belgisi bilan yaratiladi, kursga kirish avtomatik berilmaydi.</i>'
-    : '🟢 Jonli rejim');
-  var opts = { parse_mode: 'HTML', reply_markup: menuKeyboard() };
+    : '🟢 Jonli rejim') +
+    (pending ? '\n\n⚠️ Shartnoma shabloni hali faol emas. Shartnoma yuborishdan oldin “✅ Shartnoma shablonini faollashtirish” ni bosing.' : '');
+  var opts = { parse_mode: 'HTML', reply_markup: menuKeyboard(Boolean(pending)) };
   if (edit) { try { return await ctx.editMessageText(text, opts); } catch (e) {} }
   return ctx.reply(text, opts);
 }
@@ -321,6 +362,21 @@ function register(bot) {
     try { await ctx.answerCbQuery(); } catch (e) {}
     try {
       if (cmd === 'menu') { clearWiz(ctx); return showMenu(ctx, true); }
+      if (cmd === 'act:start') {
+        if (!s.isSuper(admin)) return ctx.reply('Shablonni faqat bosh admin faollashtiradi.');
+        if (!(await inactiveIntproVersion(s))) return ctx.reply('✅ Shablon allaqachon faol.', { reply_markup: menuKeyboard(false) });
+        setWiz(ctx, { step: 'seller_name', data: {} });
+        return ctx.reply('1/2 · <b>Sotuvchi (Ijrochi) nomi</b>\nShartnomada shunday yoziladi. Masalan:\n<i>YaTT Aliyev Vali Valiyevich</i>', Object.assign({ parse_mode: 'HTML' }, kb([])));
+      }
+      if (cmd === 'act:confirm') {
+        var aw = wiz(ctx);
+        if (!aw || aw.step !== 'act_confirm') return ctx.reply('Jarayon eskirgan. Qaytadan boshlang: /shartnoma');
+        clearWiz(ctx);
+        var act = await activateIntpro(s, admin, aw.data);
+        if (act.already) return ctx.reply('✅ Shablon allaqachon faol.', { reply_markup: menuKeyboard(false) });
+        return ctx.reply('✅ Shartnoma shabloni (v' + esc(act.version_label) + ') faollashtirildi. Endi o‘quvchilarga shartnoma yuborishingiz mumkin.',
+          { reply_markup: menuKeyboard(false) });
+      }
       if (cmd === 'new' || cmd === 'send') return stepClient(ctx, { data: { mode: cmd } });
       if (cmd === 'list') return showList(ctx, s, 'all', '📋 <b>Shartnomalar</b>');
       if (cmd === 'buyers') return showList(ctx, s, 'active', '👥 <b>Xaridorlar (tasdiqlangan shartnomalar)</b>');
@@ -435,13 +491,32 @@ function register(bot) {
   bot.on('text', async function (ctx, next) {
     if (!ctx.from || !ctx.chat || ctx.chat.type !== 'private') return next();
     var w = wizards.get(String(ctx.from.id));
-    if (!w || ['client_tg', 'price_text', 'disc_text', 'plan_text', 'reject_note'].indexOf(w.step) === -1) return next();
+    if (!w || ['client_tg', 'price_text', 'disc_text', 'plan_text', 'reject_note', 'seller_name', 'seller_details'].indexOf(w.step) === -1) return next();
     if (String(ctx.message.text).startsWith('/')) return next();
     var a = await adminOf(ctx).catch(function () { return null; });
     if (!a) return next();
     var s = a.service;
     var t = String(ctx.message.text).trim();
     try {
+      if (w.step === 'seller_name') {
+        if (t.length < 3 || t.length > 200) return ctx.reply('Nom 3–200 belgi bo‘lsin. Masalan: YaTT Aliyev Vali Valiyevich');
+        w.data.name = t;
+        w.step = 'seller_details';
+        setWiz(ctx, w);
+        return ctx.reply('2/2 · <b>Sotuvchi rekvizitlari</b>\nSTIR (bo‘lsa), manzil, telefon. Masalan:\n<i>STIR 123456789, Toshkent sh., tel. +998 90 123 45 67</i>', Object.assign({ parse_mode: 'HTML' }, kb([])));
+      }
+      if (w.step === 'seller_details') {
+        if (t.length < 5 || t.length > 1000) return ctx.reply('Rekvizitlar 5–1000 belgi bo‘lsin.');
+        w.data.details = t;
+        w.step = 'act_confirm';
+        setWiz(ctx, w);
+        var iv = await inactiveIntproVersion(s);
+        var tm = iv ? ((await s.getVersion(iv.id)).version.terms || {}) : {};
+        return ctx.reply('<b>Tekshiring</b>\n\n🏢 Ijrochi: ' + esc(w.data.name) + '\n📇 Rekvizitlar: ' + esc(w.data.details) +
+          '\n\n💰 Narx: ' + render.formatMoney(Number(tm.price) || 0) + ' · qaytarish ' + esc(tm.refund_window_days || '—') + ' kun ichida' +
+          '\n\nFaollashtirilgach shablon matni o‘zgarmaydi (o‘zgartirish uchun admin panelda yangi versiya yaratiladi).',
+          Object.assign({ parse_mode: 'HTML' }, kb([[{ text: '✅ Faollashtirish', callback_data: 'ct:act:confirm' }]])));
+      }
       if (w.step === 'client_tg') {
         var user = null;
         if (/^\d{4,15}$/.test(t)) user = await s.findUserByTelegram(null, t);
@@ -495,5 +570,8 @@ async function findByUsername(un) {
 
 module.exports = {
   register: function (bot, getPool) { poolGetter = getPool || null; return register(bot); },
-  notifyReceipt: notifyReceipt
+  notifyReceipt: notifyReceipt,
+  // testlar uchun
+  activateIntpro: activateIntpro,
+  inactiveIntproVersion: inactiveIntproVersion
 };
