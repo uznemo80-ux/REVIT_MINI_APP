@@ -118,6 +118,16 @@ async function setupMenuButton() {
 }
 
 // ======================================================
+// ELEKTRON SHARTNOMALAR — admin menyusi (/shartnoma) va "/start c_<kod>" kabinetga ulash
+// bot.start dan OLDIN ro'yxatga olinadi; CONTRACTS_ENABLED=false bo'lsa handlerlar next() qiladi.
+// ======================================================
+try {
+  require('./services/contracts/bot').register(bot, function () { return pool; });
+} catch (contractsBotErr) {
+  console.error('❌ Shartnoma bot handlerlari ulanmadi:', contractsBotErr.message);
+}
+
+// ======================================================
 // /START COMMAND
 // ======================================================
 

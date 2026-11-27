@@ -15,3 +15,9 @@ Thumbs.db
 
 # PDF disk kesh (server yaratadi)
 .cache/
+
+# Lokal test PostgreSQL ma'lumotlari
+tools/testdb/.data/
+package-lock.json
+# Lokal brauzer tekshiruvi skrinshotlari
+.playwright-mcp/
