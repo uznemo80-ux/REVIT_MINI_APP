@@ -89,6 +89,28 @@ test('mavjud 5-modul: bo‘sh darslar to‘ldiriladi, bor video takrorlanmaydi, 
   assert.equal(urls.split('DU5ADuwtz1U').length - 1, 1);
 });
 
+test('4-modul alohida ochilgan o‘quvchilarga 5-modul ham bir marta ochiladi', { skip: skip }, async function () {
+  await reset();
+  await pool.query('CREATE TABLE users (id SERIAL PRIMARY KEY)');
+  await pool.query('CREATE TABLE module_access_grants (id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id), module_id INT NOT NULL REFERENCES modules(id), UNIQUE(user_id, module_id))');
+  var c = await course('INTPRO kursi', 5);
+  var other = await course('Boshqa kurs', 5);
+  await pool.query('INSERT INTO users (id) SELECT generate_series(1, 4)');
+  // 1: 2–4 ochiq; 2: faqat 2-modul; 3: 4 va 5 allaqachon; 4: boshqa kursning 4-moduli
+  await pool.query('INSERT INTO module_access_grants (user_id, module_id) VALUES (1,$1),(1,$2),(1,$3),(2,$1),(3,$3),(3,$4),(4,$5)',
+    [c.modules[1], c.modules[2], c.modules[3], c.modules[4], other.modules[3]]);
+
+  var r = await seed.grantM5LikeM4(pool, silent);
+  assert.equal(r.toModuleId, c.modules[4]);
+  assert.equal(r.granted, 1);
+  var m5Users = (await pool.query('SELECT user_id FROM module_access_grants WHERE module_id = $1 ORDER BY user_id', [c.modules[4]])).rows.map(function (x) { return x.user_id; });
+  assert.deepEqual(m5Users, [1, 3]);
+
+  await pool.query('DELETE FROM module_access_grants WHERE user_id = 1 AND module_id = $1', [c.modules[4]]);
+  assert.equal((await seed.grantM5LikeM4(pool, silent)).skipped, 'already_done');
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS c FROM module_access_grants WHERE module_id = $1', [c.modules[4]])).rows[0].c, 1);
+});
+
 test('kursni yoki modulni aniq topa olmasa hech narsa o‘zgarmaydi', { skip: skip }, async function () {
   await reset();
   await course('INTPRO A', 4);

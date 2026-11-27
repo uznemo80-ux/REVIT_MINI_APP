@@ -732,6 +732,12 @@ async function initExtendedTables() {
     } catch (m5Error) {
       console.error('INTPRO M5 SEED ERROR:', m5Error.message);
     }
+    // 5-modulni 4-modul alohida ochilgan o'quvchilarga ham ochish (bir martalik)
+    try {
+      await require('./services/seedIntproM5').grantM5LikeM4(pool);
+    } catch (m5gError) {
+      console.error('INTPRO M5 GRANTS ERROR:', m5gError.message);
+    }
 
     // 1. O'QUVCHILAR NATIJALARI & RABOCHKA LOYIHALAR SLAYDERI (Talab 3)
     await pool.query(`

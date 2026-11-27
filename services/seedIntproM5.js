@@ -104,4 +104,37 @@ async function seedIntproM5(db, log) {
   return { moduleId: moduleId, createdModule: m.created, added: added, filled: filled, kept: kept };
 }
 
-module.exports = { seedIntproM5: seedIntproM5, LESSONS: LESSONS, FLAG_KEY: FLAG_KEY };
+// 5-modul yangi bo'lgani uchun unga hech kimda alohida ruxsat yo'q edi, 2–4-modullar esa ko'p o'quvchiga
+// admin tomonidan alohida ochilgan. Bir martalik: 4-modulga alohida ruxsati bor har bir o'quvchiga
+// 5-modulga ham xuddi shunday ruxsat beriladi. Keyin admin olib tashlasa, qayta berilmaydi.
+var GRANTS_FLAG_KEY = 'seed_intpro_m5_grants_v1';
+
+async function grantM5LikeM4(db, log) {
+  log = log || console;
+  var flag = await db.query('SELECT value FROM academy_settings WHERE key = $1 LIMIT 1', [GRANTS_FLAG_KEY]);
+  if (flag.rows.length) return { skipped: 'already_done' };
+
+  var c = await findIntproCourse(db);
+  if (!c.course) { log.warn('⚠️ INTPRO M5 GRANTS: ' + c.reason); return { skipped: c.reason }; }
+  var mods = (await db.query(
+    'SELECT id, title FROM modules WHERE course_id = $1 ORDER BY order_index ASC, id ASC',
+    [c.course.id]
+  )).rows;
+  if (mods.length < MODULE_POSITION) {
+    log.warn('⚠️ INTPRO M5 GRANTS: kursda ' + mods.length + ' ta modul bor');
+    return { skipped: 'kursda ' + mods.length + ' ta modul bor' };
+  }
+  var m4 = mods[MODULE_POSITION - 2], m5 = mods[MODULE_POSITION - 1];
+  var r = await db.query(
+    'INSERT INTO module_access_grants (user_id, module_id) SELECT g.user_id, $2 FROM module_access_grants g WHERE g.module_id = $1 ON CONFLICT (user_id, module_id) DO NOTHING',
+    [m4.id, m5.id]
+  );
+  await db.query(
+    'INSERT INTO academy_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
+    [GRANTS_FLAG_KEY, JSON.stringify({ from_module_id: m4.id, to_module_id: m5.id, granted: r.rowCount, at: new Date().toISOString() })]
+  );
+  log.log('✅ INTPRO M5 GRANTS: 4-modul ochiq ' + r.rowCount + ' ta o‘quvchiga 5-modul ham ochildi (module_id=' + m5.id + ')');
+  return { fromModuleId: m4.id, toModuleId: m5.id, granted: r.rowCount };
+}
+
+module.exports = { seedIntproM5: seedIntproM5, grantM5LikeM4: grantM5LikeM4, LESSONS: LESSONS, FLAG_KEY: FLAG_KEY, GRANTS_FLAG_KEY: GRANTS_FLAG_KEY };
