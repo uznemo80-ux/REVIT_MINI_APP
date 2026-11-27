@@ -83,12 +83,15 @@ function mount(app, deps) {
   if (!cfg.adminTelegramId && deps.adminTelegramId) cfg.adminTelegramId = String(deps.adminTelegramId).trim();
   state.cfg = cfg;
   state.deps = deps;
+  state.disabledReason = null;
   if (!cfg.enabled) {
+    state.disabledReason = 'Railway Variables’da CONTRACTS_ENABLED=true berilmagan.';
     console.log('  [--] Shartnoma moduli o‘chiq (CONTRACTS_ENABLED=false)');
     return null;
   }
   var problems = configModule.liveModeProblems(cfg);
   if (problems.length) {
+    state.disabledReason = 'CONTRACTS_MODE=live, lekin sozlamalar yetishmaydi: ' + problems.join('; ') + '.';
     console.error('  [ERROR] Shartnoma moduli JONLI rejimda ishga tushmadi: ' + problems.join('; '));
     return null;
   }
@@ -337,7 +340,8 @@ function getConfig() { return state.cfg; }
 function getDeps() { return state.deps || {}; }
 function getStatus() {
   return { enabled: Boolean(state.cfg && state.cfg.enabled && state.service), ready: state.ready,
-    error: state.error ? String(state.error.message || state.error) : null, adminTelegramId: state.cfg ? state.cfg.adminTelegramId : '' };
+    error: state.error ? String(state.error.message || state.error) : null, disabledReason: state.disabledReason || null,
+    adminTelegramId: state.cfg ? state.cfg.adminTelegramId : '' };
 }
 
 module.exports = { mount: mount, getService: getService, getConfig: getConfig, getDeps: getDeps, getStatus: getStatus };

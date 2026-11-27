@@ -293,7 +293,13 @@ function register(bot) {
   // 2) Admin menyusi
   async function menuCommand(ctx, next) {
     var st = contracts.getStatus();
-    if (st.enabled && !st.ready && ctx.from && st.adminTelegramId && String(ctx.from.id) === st.adminTelegramId) {
+    var isMainAdmin = Boolean(ctx.from && st.adminTelegramId && String(ctx.from.id) === st.adminTelegramId);
+    // Modul o'chiq bo'lsa bosh admin jim qolmasin — sababini ko'rsin (boshqalar uchun buyruq odatdagidek o'tadi)
+    if (!st.enabled && st.disabledReason && isMainAdmin) {
+      return ctx.reply('ℹ️ Shartnoma moduli o‘chiq.\n' + st.disabledReason +
+        '\n\nYoqish uchun Railway → Variables: CONTRACTS_ENABLED=true (va CONTRACTS_MODE=test), keyin qayta deploy.');
+    }
+    if (st.enabled && !st.ready && isMainAdmin) {
       return ctx.reply(st.error
         ? '⚠️ Shartnoma moduli ishga tushmadi:\n' + st.error.slice(0, 600) + '\n\nRailway deploy logini tekshiring.'
         : '⏳ Shartnoma moduli tayyorlanmoqda. Bir daqiqadan keyin /shartnoma ni qayta yozing.');
