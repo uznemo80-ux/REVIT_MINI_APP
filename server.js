@@ -2323,9 +2323,11 @@ async function checkDeviceLock(user, deviceId) {
   var isStale = !lastSeen || (Date.now() - lastSeen.getTime()) > DEVICE_LOCK_MINUTES * 60 * 1000;
 
   if (user.active_device_id && user.active_device_id !== deviceId && !isStale) {
+    var waitMinutes = Math.max(1, Math.ceil((lastSeen.getTime() + DEVICE_LOCK_MINUTES * 60 * 1000 - Date.now()) / 60000));
     return {
       error: 'device_locked',
-      message: 'Ushbu hisob hozir boshqa qurilmada faol. Bir hisobdan faqat bitta qurilmada video ko\'rish mumkin. Bir necha daqiqadan so\'ng qayta urinib ko\'ring yoki administrator bilan bog\'laning: @texnikuzb'
+      retry_after_minutes: waitMinutes,
+      message: 'Ushbu hisob hozir boshqa qurilmada faol. Bir hisobdan faqat bitta qurilmada video ko\'rish mumkin. Oldingi qurilmada ilovani yoping va ' + waitMinutes + ' daqiqadan so\'ng qayta urinib ko\'ring yoki administrator bilan bog\'laning: @texnikuzb'
     };
   }
 
@@ -4433,7 +4435,14 @@ app.post('/api/activity/heartbeat', async function (req, res) {
       deviceInfo, currentSection
     ]);
 
-    await pool.query('UPDATE users SET device_last_seen = NOW() WHERE id = $1', [user.id]);
+    // Qurilma qulfini faqat qulf egasi bo'lgan qurilma yangilaydi. Aks holda bloklangan qurilmaning o'z
+    // heartbeat'lari eski qurilmaning qulfini cheksiz uzaytirib yuborardi va qulf hech qachon bo'shamasdi.
+    if (b.device_id) {
+      await pool.query(
+        'UPDATE users SET device_last_seen = NOW() WHERE id = $1 AND (active_device_id IS NULL OR active_device_id = $2)',
+        [user.id, String(b.device_id)]
+      );
+    }
 
     // Kunlik faollik (Statistika uchun): ilova ochiq bo'lgan heartbeat'lar hisoblanadi
     if (status !== 'idle') {
