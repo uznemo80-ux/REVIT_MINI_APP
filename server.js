@@ -4437,10 +4437,18 @@ app.post('/api/activity/heartbeat', async function (req, res) {
 
     // Qurilma qulfini faqat qulf egasi bo'lgan qurilma yangilaydi. Aks holda bloklangan qurilmaning o'z
     // heartbeat'lari eski qurilmaning qulfini cheksiz uzaytirib yuborardi va qulf hech qachon bo'shamasdi.
-    if (b.device_id) {
+    if (b.device_id && b.release_device) {
+      // Ilova yashirildi / yopildi: qulf egasi qulfni darhol bo'shatadi
       await pool.query(
-        'UPDATE users SET device_last_seen = NOW() WHERE id = $1 AND (active_device_id IS NULL OR active_device_id = $2)',
+        'UPDATE users SET active_device_id = NULL, device_last_seen = NULL WHERE id = $1 AND active_device_id = $2',
         [user.id, String(b.device_id)]
+      );
+    } else if (b.device_id) {
+      // Dars ichida qaytib ochilgan qurilma bo'sh qulfni qayta egallaydi (bir vaqtda ikki qurilmada ko'rmaslik uchun)
+      var inLesson = Boolean(lessonId) && status !== 'idle';
+      await pool.query(
+        'UPDATE users SET active_device_id = CASE WHEN active_device_id IS NULL AND $3 THEN $2 ELSE active_device_id END, device_last_seen = NOW() WHERE id = $1 AND (active_device_id IS NULL OR active_device_id = $2)',
+        [user.id, String(b.device_id), inLesson]
       );
     }
 

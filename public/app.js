@@ -1050,13 +1050,18 @@ function initHeartbeat() {
     }
   }, 25000);
 
-  // Mini App yashirilganda / qayta ochilganda nazorat
+  // Mini App yashirilganda / qayta ochilganda nazorat.
+  // Yashirilganda yoki yopilganda bu qurilma video qulfini darhol bo'shatadi,
+  // shunda o'quvchi boshqa qurilmadan 10 daqiqa kutmasdan kira oladi.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
-      sendHeartbeat({ status: "idle", video_status: "paused" });
+      sendHeartbeat({ status: "idle", video_status: "paused", release_device: true });
     } else {
       sendHeartbeat();
     }
+  });
+  window.addEventListener("pagehide", () => {
+    sendHeartbeat({ status: "idle", video_status: "paused", release_device: true });
   });
 
   // YouTube / Bunny iframe postMessage tinglovchisi
@@ -1143,6 +1148,7 @@ async function sendHeartbeat(extra = {}) {
   try {
     await fetch("/api/activity/heartbeat", {
       method: "POST",
+      keepalive: true, // ilova yopilayotganda ham so'rov yetib borsin
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ initData, device_id: deviceId, ...payload })
     });
