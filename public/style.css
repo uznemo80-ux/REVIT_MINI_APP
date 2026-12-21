@@ -973,6 +973,19 @@ html.light .nav {
   font-weight: 500;
 }
 
+.lesson-private-video {
+  padding: 28px 20px 22px;
+  text-align: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  margin: 16px;
+}
+.lesson-private-video__icon { font-size: 34px; line-height: 1; }
+.lesson-private-video__title { margin-top: 10px; font-weight: 700; font-size: 17px; color: var(--text-primary); }
+.lesson-private-video__text { margin: 8px auto 16px; max-width: 420px; font-size: 14px; line-height: 1.45; color: var(--text-secondary); }
+.lesson-private-video__btn { min-height: 48px; max-width: 320px; margin: 0 auto; }
+
 .lesson-detail-body {
   padding: 18px 16px;
 }

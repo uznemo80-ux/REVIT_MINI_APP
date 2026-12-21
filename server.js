@@ -536,6 +536,9 @@ async function initExtendedTables() {
     // Modulni o'quvchilarga ko'rsatish/yashirish (admin sozlaydi). Default true — mavjud modullar ko'rinishda qoladi;
     // darsi yo'q (bo'sh) modullar o'quvchilarga baribir ko'rsatilmaydi (studentModuleFilterSql).
     await pool.query('ALTER TABLE modules ADD COLUMN IF NOT EXISTS is_visible BOOLEAN NOT NULL DEFAULT true');
+    // YouTube'da "Private" (faqat taklif qilingan emaillarga) video: embed pleyerda ochilmaydi,
+    // shuning uchun o'quvchiga "YouTube'da ochish" tugmasi ko'rsatiladi.
+    await pool.query('ALTER TABLE lessons ADD COLUMN IF NOT EXISTS youtube_private BOOLEAN NOT NULL DEFAULT false');
 
     // Testimonials (O'quvchilar fikri) jadvali (Talab 5)
     await pool.query(`
@@ -731,6 +734,13 @@ async function initExtendedTables() {
       await require('./services/seedIntproM5').seedIntproM5(pool);
     } catch (m5Error) {
       console.error('INTPRO M5 SEED ERROR:', m5Error.message);
+    }
+
+    // "AI bilan Revit" kursi (7 modul, 10 ta tayyor dars, Private YouTube), bir martalik
+    try {
+      await require('./services/seedAiRevit').seedAiRevit(pool);
+    } catch (aiRevitError) {
+      console.error('AI REVIT SEED ERROR:', aiRevitError.message);
     }
     // 5-modulni 4-modul alohida ochilgan o'quvchilarga ham ochish (bir martalik)
     try {
@@ -3264,7 +3274,7 @@ app.post('/api/lesson/:id', async function (req, res) {
     if (await enforceNotRestricted(user, res)) return;
 
     var lessonResult = await pool.query(
-      'SELECT id, module_id, title, order_index, youtube_url, task_text, is_free, bunny_video_id, warning_text, telegram_chat_id, telegram_message_id, telegram_file_id FROM lessons WHERE id = $1 LIMIT 1',
+      'SELECT id, module_id, title, order_index, youtube_url, task_text, is_free, bunny_video_id, warning_text, telegram_chat_id, telegram_message_id, telegram_file_id, youtube_private FROM lessons WHERE id = $1 LIMIT 1',
       [req.params.id]
     );
     var lesson = lessonResult.rows[0];
@@ -3569,10 +3579,13 @@ app.post('/api/lesson/:id', async function (req, res) {
     var youtubePlayerUrl = generateYouTubePlayerUrl(rawVideoUrl);
 
     if (youtubePlayerUrl) {
+      var ytPrivate = Boolean(lesson.youtube_private);
       return res.json({
         id: lesson.id, title: lesson.title, video_type: 'youtube',
         youtube_url: isMainAdminUser ? rawVideoUrl : null,
-        youtube_player_url: youtubePlayerUrl,
+        youtube_player_url: ytPrivate ? null : youtubePlayerUrl,
+        youtube_private: ytPrivate,
+        youtube_watch_url: ytPrivate ? 'https://www.youtube.com/watch?v=' + getYouTubeVideoId(rawVideoUrl) : null,
         task_text: lesson.task_text || '', warning_text: warningText, files: files, my_submission: mySubmission, watched: isWatched,
         questions: questions
       });

@@ -5706,6 +5706,16 @@ async function openLesson(id) {
           ${watermarkHtml}
         </div>
       `;
+    } else if (lesson.youtube_private && lesson.youtube_watch_url) {
+      // Private YouTube video (faqat taklif qilingan emaillar): embed pleyerda ochilmaydi
+      videoHtml = `
+        <div class="lesson-private-video">
+          <div class="lesson-private-video__icon" aria-hidden="true">🔒</div>
+          <div class="lesson-private-video__title">Video YouTube'da yopiq rejimda</div>
+          <div class="lesson-private-video__text">Kursga yozilganda bergan Google pochtangiz bilan YouTube'ga kirgan holda oching. Boshqa pochtada video ko'rinmaydi.</div>
+          <button type="button" class="btn lesson-private-video__btn" onclick="safeOpenExternal(${escapeHtml(JSON.stringify(lesson.youtube_watch_url))})">▶️ YouTube'da ochish</button>
+        </div>
+      `;
     } else if (ytEmbed) {
       videoHtml = `
         <div class="video-container">
