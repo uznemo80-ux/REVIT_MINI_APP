@@ -4264,8 +4264,8 @@ function renderHome() {
             </div>
             <div class="course-price-wrap">
               ${renderCoursePriceBlock(course)}
-              <button class="btn" style="width: auto; margin-bottom: 0; padding: 10px 20px;" onclick="event.stopPropagation(); ${(state.has_access || state.is_admin || isCourseFreeCheck(course)) ? `openCourseCatalog(${Number(course.id)})` : `openCourseAccessModal(${Number(course.id)})`}">
-                ${(state.has_access || state.is_admin || isCourseFreeCheck(course)) ? "Darslarni ochish →" : "Darsga a'zo bo'lish 💳"}
+              <button class="btn" style="width: auto; margin-bottom: 0; padding: 10px 20px;" onclick="event.stopPropagation(); ${(courseHasAccess(course) || isCourseFreeCheck(course)) ? `openCourseCatalog(${Number(course.id)})` : `openCourseAccessModal(${Number(course.id)})`}">
+                ${(courseHasAccess(course) || isCourseFreeCheck(course)) ? "Darslarni ochish →" : "Darsga a'zo bo'lish 💳"}
               </button>
             </div>
           </div>
@@ -4626,7 +4626,7 @@ function renderCourseCardsListHtml() {
             </button>`;
           }
           const isFree = isCourseFreeCheck(course);
-          const hasAccess = Boolean(state.has_access || state.is_admin || isFree);
+          const hasAccess = Boolean(courseHasAccess(course) || isFree);
           if (hasAccess) {
             return `<button class="btn" style="margin-bottom:0; padding:10px 16px;" onclick="event.stopPropagation(); openCourseCatalog(${Number(course.id)})">
               Darslarni ochish →
@@ -5198,7 +5198,7 @@ function renderCourseModules() {
 
       ${(() => {
         const isFree = isCourseFreeCheck(course);
-        const hasAccess = Boolean(courseModulesData.has_access || state.has_access || state.is_admin || isFree);
+        const hasAccess = Boolean(currentCourseHasAccess() || isFree);
         const daysLeft = courseModulesData.days_left !== undefined ? courseModulesData.days_left : (course.days_left !== undefined ? course.days_left : (state.days_left || 0));
         const expDate = courseModulesData.course?.access_expires_at || state.access_expires_at || state.access_until;
         const accState = courseModulesData.access_state || state.access_state || (hasAccess ? 'ACTIVE' : 'NO_ACCESS');
@@ -5381,7 +5381,7 @@ function renderCourseModules() {
                   ➕ Dars Qo'shish
                 </button>
               ` : ""}
-              ${mod.has_test && (state.has_access || state.is_admin) ? `
+              ${mod.has_test && currentCourseHasAccess() ? `
                 <div style="font-size:12px; color:${mod.test_passed ? "var(--success)" : "var(--text-secondary)"}; text-align:center;">
                   ${mod.test_passed ? "✅ Test topshirilgan — keyingi modul ochiq" : "⚠️ Keyingi modulga o'tish uchun testdan 65%+ ball kerak"}
                 </div>
@@ -5392,7 +5392,7 @@ function renderCourseModules() {
                 ` : ""}
               ` : ""}
               ${mod.has_test ? `
-                ${(state.has_access || state.is_admin || courseModulesData.has_access) ? `
+                ${currentCourseHasAccess() ? `
                   <button class="btn secondary" style="margin-bottom: 0; padding: 10px;" onclick="event.stopPropagation(); openTest(${Number(mod.id)})">
                     📝 Modul bo'yicha test topshirish
                   </button>
@@ -5409,7 +5409,7 @@ function renderCourseModules() {
     });
   }
 
-  if (!courseModulesData.has_access && !state.has_access && !state.is_admin) {
+  if (!currentCourseHasAccess()) {
     html += `
       <div style="margin-top: 18px;">
         <button class="btn" onclick="openCourseAccessModal(${Number(course.id)})">
@@ -5580,7 +5580,7 @@ function showLockedInfo(courseId, isSequentialOnly) {
   const cid = Number(courseId) || Number(selectedCourseId);
   const course = (state.courses || []).find(c => Number(c.id) === cid) || (courseModulesData?.course);
   const isFree = isCourseFreeCheck(course);
-  const userHasAccess = Boolean(courseModulesData?.has_access || state.has_access || state.is_admin || isFree);
+  const userHasAccess = Boolean(currentCourseHasAccess() || isFree);
   const accState = courseModulesData?.access_state || state.access_state || (userHasAccess ? 'ACTIVE' : 'NO_ACCESS');
 
   if (userHasAccess || isSequentialOnly) {
@@ -5950,7 +5950,7 @@ function renderLessonQABox(lessonId, questions) {
         Ushbu darsda tushunmagan joyingiz bo‘lsa, savolingizni yozing. Ustoz sizga javob qaytaradi.
       </div>
 
-      ${(state.has_access || state.is_admin) ? `
+      ${currentCourseHasAccess() ? `
         <div class="qa-form">
           <textarea
             id="qa-input-${lessonId}"
@@ -6109,7 +6109,7 @@ async function reloadLessonQuestions(lessonId) {
 }
 
 async function submitLessonQuestion(lessonId) {
-  if (!state.has_access && !state.is_admin) {
+  if (!currentCourseHasAccess()) {
     showAlert("Dars bo'yicha savol berish faqat kursga a'zo bo'lgan (to'lov qilgan) o'quvchilar uchun mavjud.");
     return openCourseAccessModal(selectedCourseId || 1);
   }
@@ -21101,6 +21101,24 @@ function lessonStatusIconHtml(lesson) {
     return `<span class="lesson-status-icon is-play" aria-label="Ko‘rish"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9.5"/><path d="M10.2 8.6v6.8l5.4-3.4z" fill="currentColor" stroke="none"/></svg></span>`;
   }
   return `<span class="lesson-status-icon is-locked" aria-label="Yopiq"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg></span>`;
+}
+
+// Kursga kirish huquqi: server har bir kurs uchun has_access qaytaradi.
+// Alohida a'zolikli kursda (separate_access) umumiy a'zolik (state.has_access) hisobga olinmaydi.
+function courseHasAccess(course) {
+  if (state.is_admin) return true;
+  if (course && typeof course.has_access === "boolean") return course.has_access;
+  return Boolean(state.has_access);
+}
+function currentCourseHasAccess() {
+  if (state.is_admin) return true;
+  const cmdCourseId = courseModulesData && courseModulesData.course ? Number(courseModulesData.course.id) : null;
+  if (courseModulesData && typeof courseModulesData.has_access === "boolean" &&
+      (cmdCourseId === null || !selectedCourseId || cmdCourseId === Number(selectedCourseId))) {
+    return courseModulesData.has_access;
+  }
+  const c = (state.courses || []).find(x => Number(x.id) === Number(selectedCourseId));
+  return courseHasAccess(c);
 }
 
 function safeOpenExternal(url) {

@@ -17,7 +17,7 @@ var silent = { log: function () {}, warn: function () {} };
 async function reset() {
   await pool.query('DROP SCHEMA IF EXISTS ' + SCHEMA + ' CASCADE');
   await pool.query('CREATE SCHEMA ' + SCHEMA);
-  await pool.query('CREATE TABLE courses (id SERIAL PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT, price TEXT, total_modules INT, total_lessons INT, release_date TEXT, cover_url TEXT, status TEXT, order_index INT DEFAULT 0, category TEXT, categories TEXT[], is_free BOOLEAN, show_on_home BOOLEAN DEFAULT false)');
+  await pool.query('CREATE TABLE courses (id SERIAL PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT, price TEXT, total_modules INT, total_lessons INT, release_date TEXT, cover_url TEXT, status TEXT, order_index INT DEFAULT 0, category TEXT, categories TEXT[], is_free BOOLEAN, show_on_home BOOLEAN DEFAULT false, separate_access BOOLEAN NOT NULL DEFAULT false)');
   await pool.query('CREATE TABLE modules (id SERIAL PRIMARY KEY, course_id INT REFERENCES courses(id), title TEXT NOT NULL, order_index INT NOT NULL DEFAULT 0, is_visible BOOLEAN NOT NULL DEFAULT true)');
   await pool.query('CREATE TABLE lessons (id SERIAL PRIMARY KEY, module_id INT NOT NULL REFERENCES modules(id), title TEXT NOT NULL, order_index INT NOT NULL DEFAULT 0, youtube_url TEXT, is_free BOOLEAN DEFAULT FALSE, youtube_private BOOLEAN NOT NULL DEFAULT false)');
   await pool.query('CREATE TABLE academy_settings (key TEXT PRIMARY KEY, value TEXT)');
@@ -105,6 +105,18 @@ test('muqova faqat bo‘sh bo‘lsa qo‘yiladi, bir marta', { skip: skip }, asy
   var k = await seed.coverAiRevit(pool, silent);
   assert.equal(k.set, false);
   assert.equal((await pool.query('SELECT cover_url FROM courses')).rows[0].cover_url, 'https://example.com/admin.jpg');
+});
+
+test('kurs alohida a‘zolikli qilinadi, boshqa kurslarga tegilmaydi', { skip: skip }, async function () {
+  await reset();
+  assert.equal((await seed.separateAiRevit(pool, silent)).skipped, 'no_course');
+  await pool.query("INSERT INTO courses (title) VALUES ('INTPRO')");
+  var s = await seed.seedAiRevit(pool, silent);
+  var r = await seed.separateAiRevit(pool, silent);
+  assert.equal(r.courseId, s.courseId);
+  var rows = (await pool.query('SELECT title, separate_access FROM courses ORDER BY id')).rows;
+  assert.deepEqual(rows.map(function (x) { return x.title + ':' + x.separate_access; }), ['INTPRO:false', 'AI bilan Revit:true']);
+  assert.equal((await seed.separateAiRevit(pool, silent)).skipped, 'already_done');
 });
 
 test('video ID bo‘lmasa, bazaga umuman tegmaydi', { skip: skip }, async function () {

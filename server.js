@@ -539,6 +539,8 @@ async function initExtendedTables() {
     // YouTube'da "Private" (faqat taklif qilingan emaillarga) video: embed pleyerda ochilmaydi,
     // shuning uchun o'quvchiga "YouTube'da ochish" tugmasi ko'rsatiladi.
     await pool.query('ALTER TABLE lessons ADD COLUMN IF NOT EXISTS youtube_private BOOLEAN NOT NULL DEFAULT false');
+    // Alohida a'zolikli kurs (default false — mavjud kurslar avvalgidek umumiy a'zolik bilan ishlaydi)
+    await pool.query('ALTER TABLE courses ADD COLUMN IF NOT EXISTS separate_access BOOLEAN NOT NULL DEFAULT false');
 
     // Testimonials (O'quvchilar fikri) jadvali (Talab 5)
     await pool.query(`
@@ -751,6 +753,11 @@ async function initExtendedTables() {
       await require('./services/seedAiRevit').coverAiRevit(pool);
     } catch (aiRevitCoverError) {
       console.error('AI REVIT COVER ERROR:', aiRevitCoverError.message);
+    }
+    try {
+      await require('./services/seedAiRevit').separateAiRevit(pool);
+    } catch (aiRevitSepError) {
+      console.error('AI REVIT SEPARATE ERROR:', aiRevitSepError.message);
     }
     // 5-modulni 4-modul alohida ochilgan o'quvchilarga ham ochish (bir martalik)
     try {
@@ -2273,6 +2280,30 @@ function hasAccess(user) {
   return acc.is_active;
 }
 
+// ALOHIDA A'ZOLIKLI KURS (courses.separate_access = true): umumiy a'zolik (users.access_until — INTPRO)
+// bu kursni ochmaydi. Kirish faqat admin shu kurs modullaridan biriga bergan ruxsat (module_access_grants)
+// orqali; ruxsat bor bo'lsa butun kurs odatdagi ketma-ket tartibda ochiladi.
+function isSeparateAccessCourse(course) {
+  return Boolean(course && course.separate_access);
+}
+async function getSeparateCourseMemberships(userId) {
+  var r = await pool.query(
+    'SELECT DISTINCT m.course_id FROM module_access_grants g JOIN modules m ON m.id = g.module_id JOIN courses c ON c.id = m.course_id WHERE g.user_id = $1 AND c.separate_access = true',
+    [userId]
+  );
+  return new Set(r.rows.map(function (x) { return Number(x.course_id); }));
+}
+// Foydalanuvchi shu kursning a'zosimi (adminlik va bepullik bu yerda hisobga olinmaydi)
+async function userHasCourseMembership(user, course) {
+  if (!user) return false;
+  if (!isSeparateAccessCourse(course)) return hasAccess(user);
+  var r = await pool.query(
+    'SELECT 1 FROM module_access_grants g JOIN modules m ON m.id = g.module_id WHERE g.user_id = $1 AND m.course_id = $2 LIMIT 1',
+    [user.id, course.id]
+  );
+  return r.rows.length > 0;
+}
+
 // ======================================================
 // KURS NASHR HOLATI: published ('published' yoki eski 'active') | in_progress | draft
 // ======================================================
@@ -2851,11 +2882,23 @@ app.post('/api/content', async function (req, res) {
     );
     var watchedSet = new Set(progressResult.rows.map(function (r) { return r.lesson_id; }));
 
+    // Alohida a'zolikli kurslarda umumiy a'zolik emas, shu kursga berilgan ruxsat hisoblanadi
+    var separateMemberships = await getSeparateCourseMemberships(user.id);
+    function isCourseMember(course) {
+      if (!course) return userHasAccess;
+      return isSeparateAccessCourse(course) ? separateMemberships.has(Number(course.id)) : userHasAccess;
+    }
+    courses.forEach(function (c) {
+      c.separate_access = Boolean(c.separate_access);
+      c.has_access = isAdminUser || Boolean(c.is_free) || isCourseMember(c);
+    });
+
     var data = modules.map(function (mod) {
       var course = activeCourseMap.get(mod.course_id);
       var isFreeCourse = Boolean(course && course.is_free);
       // Faqat aniq belgilangan bepul kurs hammaga ochiq (sarlavhadagi so'zlar hisobga olinmaydi)
       var isStreamCourseOrModule = isFreeCourse;
+      var userHasAccess = isCourseMember(course);
 
       var moduleUnlocked = isStreamCourseOrModule || userHasAccess || isAdminUser;
       var moduleLessons = lessons.filter(function (l) { return l.module_id === mod.id; });
@@ -3005,7 +3048,7 @@ app.post('/api/course/:id/modules', async function (req, res) {
     var course = courseResult.rows[0];
     if (!course) return res.status(404).json({ error: 'Kurs topilmadi' });
 
-    var userHasAccess = hasAccess(user);
+    var userHasAccess = await userHasCourseMembership(user, course);
     var isMainAdminUser = String(user.telegram_id) === String(ADMIN_TELEGRAM_ID);
     var adminUser = await getAdminByTelegramId(user.telegram_id);
     var isAdmin = Boolean(isMainAdminUser || adminUser);
@@ -3162,7 +3205,12 @@ app.post('/api/course/:id/modules', async function (req, res) {
       course.cover_url = formatDirectImageUrl(course.cover_url);
     }
     var courseAcc = getUserAccessState(user);
+    if (isSeparateAccessCourse(course)) {
+      // Alohida kurs: holat umumiy (INTPRO) muddatiga emas, shu kursga berilgan ruxsatga qarab
+      courseAcc = { state: userHasAccess ? 'ACTIVE' : 'NO_ACCESS', is_active: userHasAccess, started_at: null, expires_at: null, revoked_at: null, days_left: userHasAccess ? 9999 : 0 };
+    }
     if (isAdmin) { courseAcc.state = 'ADMIN'; courseAcc.is_active = true; }
+    course.separate_access = isSeparateAccessCourse(course);
     course.is_free = isFreeCourse;
     course.has_access = hasCourseAccess;
     course.access_state = courseAcc.state;
@@ -3254,7 +3302,7 @@ async function canUserOpenLesson(user, lessonId) {
   if (isFreeCourseRecord(course)) return true;
   var grant = await pool.query('SELECT 1 FROM module_access_grants WHERE user_id = $1 AND module_id = $2 LIMIT 1', [user.id, row.module_id]);
   if (grant.rows.length) return true;
-  if (!hasAccess(user)) return false;
+  if (!(await userHasCourseMembership(user, course))) return false;
   var unlock = await computeSequentialUnlock(user.id, row.course_id);
   return unlock.lessonIds.has(Number(row.id));
 }
@@ -3268,7 +3316,8 @@ async function canUserTakeModuleTest(user, moduleId) {
   if (!mod) return false;
   var grant = await pool.query('SELECT 1 FROM module_access_grants WHERE user_id = $1 AND module_id = $2 LIMIT 1', [user.id, mod.id]);
   if (grant.rows.length) return true;
-  if (!hasAccess(user)) return false;
+  var testCourse = mod.course_id ? (await pool.query('SELECT * FROM courses WHERE id = $1 LIMIT 1', [mod.course_id])).rows[0] : null;
+  if (!(await userHasCourseMembership(user, testCourse))) return false;
   var unlock = await computeSequentialUnlock(user.id, mod.course_id);
   return unlock.moduleIds.has(Number(mod.id));
 }
@@ -3322,6 +3371,9 @@ app.post('/api/lesson/:id', async function (req, res) {
     var courseData = courseRes.rows[0];
     var adminUser = await getAdminByTelegramId(user.telegram_id);
     var isAdmin = Boolean(isMainAdminUser || adminUser);
+    // Alohida a'zolikli kursda umumiy a'zolik emas, shu kursga berilgan ruxsat hisoblanadi
+    var isSeparateCourse = isSeparateAccessCourse(courseData);
+    if (isSeparateCourse) userHasAccess = await userHasCourseMembership(user, courseData);
 
     // 1. Qoralama (draft) va Jarayonda (in_progress) kurs tekshiruvi: faqat adminga ochiq
     var isParentPublished = courseData && (courseData.status === 'active' || courseData.status === 'published');
@@ -3424,10 +3476,20 @@ app.post('/api/lesson/:id', async function (req, res) {
 
     if (!lessonAvailable) {
       var userAccState = getUserAccessState(user);
+      if (isSeparateCourse) {
+        userAccState = { state: userHasAccess ? 'ACTIVE' : 'NO_ACCESS' };
+      }
       var errCode = 'COURSE_ACCESS_REQUIRED';
-      var errMsg = "INTPRO kursiga faol access talab qilinadi.";
+      var errMsg = isSeparateCourse
+        ? "«" + (courseData.title || 'Bu kurs') + "» kursi alohida to‘lov bilan ochiladi. Kursga a’zo bo‘lish uchun to‘lov qiling."
+        : "INTPRO kursiga faol access talab qilinadi.";
 
-      if (userAccState.state === 'EXPIRED') {
+      if (isSeparateCourse) {
+        if (userHasAccess) {
+          errCode = 'LESSON_LOCKED_SEQUENTIAL';
+          errMsg = "Ushbu dars hali ochilmagan. Qachonki siz bundan oldingi darslikni to'liq ko'rib bo'lganingizdan keyin ('To'liq ko'rib bo'ldim' tugmasini bosgach), keyingi darslik ochiladi.";
+        }
+      } else if (userAccState.state === 'EXPIRED') {
         errCode = 'COURSE_ACCESS_EXPIRED';
         errMsg = "INTPRO kursiga kirish muddati tugagan. Qayta darslarni ko'rish uchun kurs a'zoligini yangilang.";
       } else if (userAccState.state === 'REVOKED') {
@@ -3833,7 +3895,7 @@ app.post('/api/lesson/:id/question', async function (req, res) {
     if (!user) return res.status(401).json({ error: 'Telegram foydalanuvchisi tekshirilmadi' });
     if (await enforceNotRestricted(user, res)) return;
 
-    var userHasAccess = hasAccess(user);
+    var userHasAccess = await userHasCourseMembership(user, await getCourseByLessonId(Number(req.params.id)));
     var isMainAdminUser = String(user.telegram_id) === String(ADMIN_TELEGRAM_ID);
     var adminUser = await getAdminByTelegramId(user.telegram_id);
     var isAdmin = Boolean(isMainAdminUser || adminUser);
@@ -4089,8 +4151,9 @@ app.post('/api/module/:id/test', async function (req, res) {
     if (await enforceNotRestricted(user, res)) return;
 
     var isMainAdminForTest = String(user.telegram_id) === String(ADMIN_TELEGRAM_ID);
-    if (denyCourseByStatus(res, await getCourseByModuleId(req.params.id), await isAdminUserObject(user))) return;
-    if (!hasAccess(user) && !isMainAdminForTest) {
+    var testCourseRow = await getCourseByModuleId(req.params.id);
+    if (denyCourseByStatus(res, testCourseRow, await isAdminUserObject(user))) return;
+    if (!(await userHasCourseMembership(user, testCourseRow)) && !isMainAdminForTest) {
       return res.status(403).json({ error: 'locked', message: 'Testlar faqat kursga toʻlov qilib, kirish huquqi berilgan oʻquvchilar uchun ochiq.' });
     }
     if (!isMainAdminForTest && !(await canUserTakeModuleTest(user, req.params.id))) {
@@ -4139,8 +4202,9 @@ app.post('/api/module/:id/submit', async function (req, res) {
     if (await enforceNotRestricted(user, res)) return;
 
     var isMainAdminForSubmit = String(user.telegram_id) === String(ADMIN_TELEGRAM_ID);
-    if (denyCourseByStatus(res, await getCourseByModuleId(req.params.id), await isAdminUserObject(user))) return;
-    if (!hasAccess(user) && !isMainAdminForSubmit) {
+    var submitCourseRow = await getCourseByModuleId(req.params.id);
+    if (denyCourseByStatus(res, submitCourseRow, await isAdminUserObject(user))) return;
+    if (!(await userHasCourseMembership(user, submitCourseRow)) && !isMainAdminForSubmit) {
       return res.status(403).json({ error: 'locked', message: 'Testlar faqat kursga toʻlov qilib, kirish huquqi berilgan oʻquvchilar uchun ochiq.' });
     }
     if (!isMainAdminForSubmit && !(await canUserTakeModuleTest(user, req.params.id))) {

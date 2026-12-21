@@ -149,4 +149,21 @@ async function coverAiRevit(db, log) {
   return { courseId: row.id, set: set };
 }
 
-module.exports = { seedAiRevit: seedAiRevit, featureAiRevit: featureAiRevit, coverAiRevit: coverAiRevit, COVER_URL: COVER_URL, HOME_FLAG_KEY: HOME_FLAG_KEY, COURSE: COURSE, MODULES: MODULES, LESSONS: LESSONS, FLAG_KEY: FLAG_KEY };
+// Kurs alohida sotiladi: umumiy (INTPRO) a'zolik bu kursni ochmasin (courses.separate_access = true). Bir martalik.
+var SEPARATE_FLAG_KEY = 'seed_ai_bilan_revit_separate_v1';
+
+async function separateAiRevit(db, log) {
+  log = log || console;
+  var flag = await db.query('SELECT 1 FROM academy_settings WHERE key = $1 LIMIT 1', [SEPARATE_FLAG_KEY]);
+  if (flag.rows.length) return { skipped: 'already_done' };
+  var c = await db.query('SELECT id FROM courses WHERE lower(title) = lower($1) ORDER BY id LIMIT 1', [COURSE.title]);
+  if (!c.rows.length) return { skipped: 'no_course' };
+  var id = c.rows[0].id;
+  await db.query('UPDATE courses SET separate_access = true WHERE id = $1', [id]);
+  await db.query('INSERT INTO academy_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
+    [SEPARATE_FLAG_KEY, JSON.stringify({ course_id: id, at: new Date().toISOString() })]);
+  log.log('✅ AI REVIT SEPARATE: kurs id=' + id + ' alohida a‘zolikli qilindi (umumiy a‘zolik uni ochmaydi)');
+  return { courseId: id };
+}
+
+module.exports = { seedAiRevit: seedAiRevit, featureAiRevit: featureAiRevit, coverAiRevit: coverAiRevit, separateAiRevit: separateAiRevit, COVER_URL: COVER_URL, HOME_FLAG_KEY: HOME_FLAG_KEY, COURSE: COURSE, MODULES: MODULES, LESSONS: LESSONS, FLAG_KEY: FLAG_KEY };
