@@ -107,4 +107,26 @@ async function seedAiRevit(db, log, opts) {
   }
 }
 
-module.exports = { seedAiRevit: seedAiRevit, COURSE: COURSE, MODULES: MODULES, LESSONS: LESSONS, FLAG_KEY: FLAG_KEY };
+// Bosh sahifada faqat show_on_home = true kurslar chiqadi: sotuvdagi yangi kursni u yerga ham qo'shish (bir martalik).
+var HOME_FLAG_KEY = 'seed_ai_bilan_revit_home_v1';
+
+async function featureAiRevit(db, log) {
+  log = log || console;
+  var flag = await db.query('SELECT 1 FROM academy_settings WHERE key = $1 LIMIT 1', [HOME_FLAG_KEY]);
+  if (flag.rows.length) return { skipped: 'already_done' };
+  var c = await db.query(
+    'SELECT c.id, c.status, c.show_on_home, (SELECT count(*)::int FROM lessons l JOIN modules m ON m.id = l.module_id WHERE m.course_id = c.id) AS lessons ' +
+    'FROM courses c WHERE lower(c.title) = lower($1) ORDER BY c.id LIMIT 1', [COURSE.title]);
+  if (!c.rows.length) {
+    log.warn('⚠️ AI REVIT HOME: "' + COURSE.title + '" kursi bazada yo‘q (seed ishlamagan) — keyingi ishga tushishda qayta tekshiriladi');
+    return { skipped: 'no_course' };
+  }
+  var row = c.rows[0];
+  await db.query('UPDATE courses SET show_on_home = true WHERE id = $1', [row.id]);
+  await db.query('INSERT INTO academy_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
+    [HOME_FLAG_KEY, JSON.stringify({ course_id: row.id, at: new Date().toISOString() })]);
+  log.log('✅ AI REVIT HOME: kurs id=' + row.id + ' (' + row.status + ', ' + row.lessons + ' dars) bosh sahifaga qo‘shildi');
+  return { courseId: row.id, lessons: row.lessons };
+}
+
+module.exports = { seedAiRevit: seedAiRevit, featureAiRevit: featureAiRevit, HOME_FLAG_KEY: HOME_FLAG_KEY, COURSE: COURSE, MODULES: MODULES, LESSONS: LESSONS, FLAG_KEY: FLAG_KEY };

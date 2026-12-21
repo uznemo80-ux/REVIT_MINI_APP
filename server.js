@@ -742,6 +742,11 @@ async function initExtendedTables() {
     } catch (aiRevitError) {
       console.error('AI REVIT SEED ERROR:', aiRevitError.message);
     }
+    try {
+      await require('./services/seedAiRevit').featureAiRevit(pool);
+    } catch (aiRevitHomeError) {
+      console.error('AI REVIT HOME ERROR:', aiRevitHomeError.message);
+    }
     // 5-modulni 4-modul alohida ochilgan o'quvchilarga ham ochish (bir martalik)
     try {
       await require('./services/seedIntproM5').grantM5LikeM4(pool);

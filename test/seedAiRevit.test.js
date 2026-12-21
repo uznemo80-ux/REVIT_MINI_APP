@@ -17,7 +17,7 @@ var silent = { log: function () {}, warn: function () {} };
 async function reset() {
   await pool.query('DROP SCHEMA IF EXISTS ' + SCHEMA + ' CASCADE');
   await pool.query('CREATE SCHEMA ' + SCHEMA);
-  await pool.query('CREATE TABLE courses (id SERIAL PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT, price TEXT, total_modules INT, total_lessons INT, release_date TEXT, cover_url TEXT, status TEXT, order_index INT DEFAULT 0, category TEXT, categories TEXT[], is_free BOOLEAN)');
+  await pool.query('CREATE TABLE courses (id SERIAL PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT, price TEXT, total_modules INT, total_lessons INT, release_date TEXT, cover_url TEXT, status TEXT, order_index INT DEFAULT 0, category TEXT, categories TEXT[], is_free BOOLEAN, show_on_home BOOLEAN DEFAULT false)');
   await pool.query('CREATE TABLE modules (id SERIAL PRIMARY KEY, course_id INT REFERENCES courses(id), title TEXT NOT NULL, order_index INT NOT NULL DEFAULT 0, is_visible BOOLEAN NOT NULL DEFAULT true)');
   await pool.query('CREATE TABLE lessons (id SERIAL PRIMARY KEY, module_id INT NOT NULL REFERENCES modules(id), title TEXT NOT NULL, order_index INT NOT NULL DEFAULT 0, youtube_url TEXT, is_free BOOLEAN DEFAULT FALSE, youtube_private BOOLEAN NOT NULL DEFAULT false)');
   await pool.query('CREATE TABLE academy_settings (key TEXT PRIMARY KEY, value TEXT)');
@@ -72,6 +72,23 @@ test('shu nomli kurs bor bo‘lsa, hech narsa yaratilmaydi', { skip: skip }, asy
   var r = await seed.seedAiRevit(pool, silent);
   assert.equal(r.skipped, 'course_exists');
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM modules')).rows[0].n, 0);
+});
+
+test('kurs bosh sahifaga (show_on_home) bir marta qo‘shiladi; kurs yo‘q bo‘lsa bayroq qo‘yilmaydi', { skip: skip }, async function () {
+  await reset();
+  var none = await seed.featureAiRevit(pool, silent);
+  assert.equal(none.skipped, 'no_course');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM academy_settings WHERE key = $1', [seed.HOME_FLAG_KEY])).rows[0].n, 0);
+
+  var s = await seed.seedAiRevit(pool, silent);
+  var r = await seed.featureAiRevit(pool, silent);
+  assert.equal(r.courseId, s.courseId);
+  assert.equal(r.lessons, 10);
+  assert.equal((await pool.query('SELECT show_on_home FROM courses WHERE id = $1', [s.courseId])).rows[0].show_on_home, true);
+
+  await pool.query('UPDATE courses SET show_on_home = false WHERE id = $1', [s.courseId]); // admin keyin olib tashlasa
+  assert.equal((await seed.featureAiRevit(pool, silent)).skipped, 'already_done');
+  assert.equal((await pool.query('SELECT show_on_home FROM courses WHERE id = $1', [s.courseId])).rows[0].show_on_home, false);
 });
 
 test('video ID bo‘lmasa, bazaga umuman tegmaydi', { skip: skip }, async function () {
