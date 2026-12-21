@@ -129,4 +129,24 @@ async function featureAiRevit(db, log) {
   return { courseId: row.id, lessons: row.lessons };
 }
 
-module.exports = { seedAiRevit: seedAiRevit, featureAiRevit: featureAiRevit, HOME_FLAG_KEY: HOME_FLAG_KEY, COURSE: COURSE, MODULES: MODULES, LESSONS: LESSONS, FLAG_KEY: FLAG_KEY };
+// Kurs muqovasi (public/img/courses/ai-bilan-revit.jpg, YouTube dars muqovalari uslubida).
+// Faqat muqova bo'sh bo'lsa qo'yiladi — admin o'zi qo'ygan rasm ustidan yozilmaydi. Bir martalik.
+var COVER_FLAG_KEY = 'seed_ai_bilan_revit_cover_v1';
+var COVER_URL = '/img/courses/ai-bilan-revit.jpg';
+
+async function coverAiRevit(db, log) {
+  log = log || console;
+  var flag = await db.query('SELECT 1 FROM academy_settings WHERE key = $1 LIMIT 1', [COVER_FLAG_KEY]);
+  if (flag.rows.length) return { skipped: 'already_done' };
+  var c = await db.query('SELECT id, cover_url FROM courses WHERE lower(title) = lower($1) ORDER BY id LIMIT 1', [COURSE.title]);
+  if (!c.rows.length) return { skipped: 'no_course' };
+  var row = c.rows[0];
+  var set = !String(row.cover_url || '').trim();
+  if (set) await db.query('UPDATE courses SET cover_url = $1 WHERE id = $2', [COVER_URL, row.id]);
+  await db.query('INSERT INTO academy_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
+    [COVER_FLAG_KEY, JSON.stringify({ course_id: row.id, set: set, at: new Date().toISOString() })]);
+  log.log('✅ AI REVIT COVER: kurs id=' + row.id + (set ? ' muqovasi qo‘yildi' : ' muqovasi bor edi, tegilmadi'));
+  return { courseId: row.id, set: set };
+}
+
+module.exports = { seedAiRevit: seedAiRevit, featureAiRevit: featureAiRevit, coverAiRevit: coverAiRevit, COVER_URL: COVER_URL, HOME_FLAG_KEY: HOME_FLAG_KEY, COURSE: COURSE, MODULES: MODULES, LESSONS: LESSONS, FLAG_KEY: FLAG_KEY };

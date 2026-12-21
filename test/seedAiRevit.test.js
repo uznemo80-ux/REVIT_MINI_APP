@@ -91,6 +91,22 @@ test('kurs bosh sahifaga (show_on_home) bir marta qo‘shiladi; kurs yo‘q bo�
   assert.equal((await pool.query('SELECT show_on_home FROM courses WHERE id = $1', [s.courseId])).rows[0].show_on_home, false);
 });
 
+test('muqova faqat bo‘sh bo‘lsa qo‘yiladi, bir marta', { skip: skip }, async function () {
+  await reset();
+  assert.equal((await seed.coverAiRevit(pool, silent)).skipped, 'no_course');
+  var s = await seed.seedAiRevit(pool, silent);
+  var r = await seed.coverAiRevit(pool, silent);
+  assert.equal(r.set, true);
+  assert.equal((await pool.query('SELECT cover_url FROM courses WHERE id = $1', [s.courseId])).rows[0].cover_url, seed.COVER_URL);
+  assert.equal((await seed.coverAiRevit(pool, silent)).skipped, 'already_done');
+
+  await reset();
+  await pool.query("INSERT INTO courses (title, cover_url) VALUES ('AI bilan Revit', 'https://example.com/admin.jpg')");
+  var k = await seed.coverAiRevit(pool, silent);
+  assert.equal(k.set, false);
+  assert.equal((await pool.query('SELECT cover_url FROM courses')).rows[0].cover_url, 'https://example.com/admin.jpg');
+});
+
 test('video ID bo‘lmasa, bazaga umuman tegmaydi', { skip: skip }, async function () {
   await reset();
   var lessons = seed.LESSONS.map(function (l, i) { return Object.assign({}, l, { youtube: i === 3 ? '' : l.youtube }); });
